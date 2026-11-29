@@ -152,3 +152,26 @@ def test_other_pages_have_scales_tab():
     plain = TestClient(app)
     for path in ("/admin", "/admin/rezepte", "/admin/berechnung"):
         assert "Waagen" in plain.get(path).text
+
+
+def test_admin_can_activate_station_2():
+    """Waage 2 war per Migration inaktiv und nirgends einschaltbar (Befund Claude 29.11.2026)."""
+    import pytest
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    import os
+    import tempfile
+    from fastapi.testclient import TestClient
+    from app.main import app
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["REZEPTBUCH_DB"] = os.path.join(d, "rezeptbuch.db")
+        with TestClient(app) as c:
+            assert c.patch("/api/v1/admin/stations/2", json={"active": True}).status_code == 401
+            r = c.post("/api/v1/admin/login", json={"pin": "1234"})
+            h = {"X-Rezeptbuch-Session": r.json()["session"]}
+            assert c.patch("/api/v1/admin/stations/2", headers=h, json={"active": "ja"}).status_code == 400
+            assert c.patch("/api/v1/admin/stations/9", headers=h, json={"active": True}).status_code == 404
+            ok = c.patch("/api/v1/admin/stations/2", headers=h, json={"active": True})
+            assert ok.status_code == 200 and ok.json()["active"] is True
+            names = {s["station"]: s["configured"] for s in c.get("/api/v1/stations").json()["stations"]}
+            assert names.get(2) is True

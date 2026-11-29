@@ -9,8 +9,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 
-from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+import sqlite3
+
+from fastapi import APIRouter, Body, Depends, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
+
+from ..auth.dependencies import require_admin
+from ..deps import get_db
+from ..errors import ValidationError
 
 from . import hub as hub_mod
 from .hub import ScaleHub
@@ -39,6 +45,25 @@ def list_stations(request: Request):
     if hub is None:
         return {"mqtt": hub_mod.MQTT_UNAVAILABLE, "bridge": "unknown", "stations": []}
     return {**hub.link(), "stations": [s.to_dict() for s in hub.snapshot()]}
+
+
+@router.patch("/api/v1/admin/stations/{station}", dependencies=[Depends(require_admin)])
+def set_station_active(station: int, request: Request, payload: dict = Body(...),
+                       db: sqlite3.Connection = Depends(get_db)):
+    """Station einrichten bzw. abschalten (mit PIN). Bisher gab es dafür keinen Weg (Waage 2 blieb inaktiv)."""
+    active = payload.get("active")
+    if not isinstance(active, bool):
+        raise ValidationError("„active“ muss true oder false sein.", field="active")
+    row = db.execute("SELECT id, name FROM station WHERE id = ?", (station,)).fetchone()
+    if row is None:
+        return JSONResponse(status_code=404, content={
+            "detail": f"Station {station} ist nicht bekannt.", "code": "unknown_station"})
+    db.execute("UPDATE station SET active = ? WHERE id = ?", (1 if active else 0, station))
+    db.commit()
+    service = getattr(request.app.state, "scales", None)
+    if service is not None:
+        service.reload_stations()
+    return {"station": station, "name": row["name"], "active": active}
 
 
 @router.get("/api/v1/stations/{station}/scale")

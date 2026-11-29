@@ -103,7 +103,8 @@ async function api(path, options) {
   if (token) headers["X-Rezeptbuch-Session"] = token;
   let res;
   try {
-    res = await fetch(API + path, { method: opts.method || "GET", headers: headers });
+    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    res = await fetch(API + path, { method: opts.method || "GET", headers: headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
   } catch (e) {
     const err = new Error("Keine Verbindung zum Rezeptserver."); err.status = 0; throw err;
   }
@@ -211,7 +212,21 @@ function render() {
     tare.addEventListener("click", () => command(nr, "tare"));
     zero.addEventListener("click", () => command(nr, "zero"));
     card.appendChild(tare); card.appendChild(zero);
+    const tog = el("button", s.configured ? "Station abschalten" : "Station einrichten (aktivieren)"); tog.type = "button";
+    tog.addEventListener("click", () => setActive(nr, !s.configured));
+    card.appendChild(el("div", null, "small")); card.appendChild(tog);
     box.appendChild(card);
+  }
+}
+
+async function setActive(nr, on) {
+  try {
+    await api("admin/stations/" + nr, { method: "PATCH", body: { active: on } });
+    showMsg(on ? "Station " + nr + " ist eingerichtet." : "Station " + nr + " ist abgeschaltet.", "info");
+    setTimeout(() => location.reload(), 600);
+  } catch (e) {
+    if (e.status === 401) { toLogin("waagen"); return; }
+    showMsg(e.message, "error");
   }
 }
 

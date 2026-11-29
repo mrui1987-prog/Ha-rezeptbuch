@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.44 – Waage 2 (Station 2) einrichten
+
+Befund Claude 29.11.2026 (Browserprüfung), Freigabe Michael 19:08: Station 2 stand seit Migration 0001 auf „inaktiv“, im Admin gab es keinen Weg, sie einzuschalten. Neu: Admin → Waagen, je Waage die Taste „Station einrichten (aktivieren)“ bzw. „Station abschalten“ (mit PIN); `PATCH /api/v1/admin/stations/{n}` mit `{"active": true|false}`. Wirkt sofort (Stationsliste wird neu gelesen). Keine Migration.
+
 ## 0.10.43 – Startseite: Kacheln der Stationswahl brechen auf schmalen Bildschirmen um
 
 Befund Claude 29.11.2026 (Browserprüfung): Auf schmalen Bildschirmen (Handy hochkant) liefen die vier Kacheln (Waage 1, Waage 2, Scannen, Wareneingang) links aus dem Bild. Jetzt `flex-wrap` und zentriert. Keine Migration.
