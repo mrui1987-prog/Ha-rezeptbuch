@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.51 – Warnung bei unbekannter Kassennummer (Handelsware)
+
+Entscheidung Michael 29.11.2026, 21:31: Steht die Kassennummer einer Handelsware nicht in der Artikelliste der Kasse (Planer → Verkaufsartikel), erscheint beim Speichern eine Warnung („Tippfehler?“), gespeichert wird trotzdem; auf der Artikelseite steht dazu ein ⚠-Hinweis unter dem Feld. Keine Migration.
+
 ## 0.10.50 – Listen-Feinschliff (Prüfung Michael 29.11.2026)
 
 - Hilfs- und Betriebsstoffe/Handelsware: Spalte „Toleranz“ entfällt (gilt nur beim Wiegen von Rohstoffen); Spaltenköpfe ohne „kg“ („Bestand“, „Meldewert“, „€ je VE“/„€ je Stück“).

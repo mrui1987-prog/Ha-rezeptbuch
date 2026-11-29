@@ -269,3 +269,18 @@ def test_stocktake_subtotals(conn):
     assert "Schwund laut Inventur" in moves[0]["note"]
     data, _ = stocktake.export_xlsx(conn, st["id"])
     assert data[:2] == b"PK"
+
+
+def test_unknown_register_no_gives_warning(conn):
+    """Kassennummer ohne Eintrag in der Artikelliste: Warnung statt Fehler (Michael 29.11.2026)."""
+    conn.execute("INSERT INTO sales_article (register_no, name, register_group) VALUES (1101, 'Cola', 11)")
+    conn.commit()
+    res = rms.create_raw_material(conn, {"name": "Test Cola", "type": "goods", "register_no": 99999})
+    codes = [w["code"] for w in res.get("warnings", [])]
+    assert res["register_no"] == 99999 and codes == ["register_no_unknown"]
+    ok = rms.create_raw_material(conn, {"name": "Test Fanta", "type": "goods", "register_no": 1101})
+    assert "warnings" not in ok
+    upd = rms.update_raw_material(conn, ok["id"], {"register_no": 88888})
+    assert [w["code"] for w in upd["warnings"]] == ["register_no_unknown"]
+    assert "warnings" not in rms.update_raw_material(conn, ok["id"], {"name": "Test Fanta 2"})
+    assert "warnings" not in rms.create_raw_material(conn, {"name": "Ohne Kasse", "type": "goods"})

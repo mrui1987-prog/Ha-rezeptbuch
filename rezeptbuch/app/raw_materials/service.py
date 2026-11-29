@@ -370,6 +370,16 @@ def _integrity(exc: sqlite3.IntegrityError, what: str = "Der Rohstoff konnte nic
 # die Regeln und werden von den öffentlichen Funktionen unten sowie vom Import
 # (Modul 05, alles in einer Transaktion) benutzt. So gibt es die Regeln nur einmal.
 
+def _register_warning(conn: sqlite3.Connection, register_no, warnings: list | None) -> None:
+    """Warnung (kein Fehler, Michael 29.11.2026): Kassennummer steht nicht in der Artikelliste (Vectron-Import)."""
+    if register_no is None or warnings is None:
+        return
+    if conn.execute("SELECT 1 FROM sales_article WHERE register_no = ?", (register_no,)).fetchone() is None:
+        warnings.append({"field": "register_no", "code": "register_no_unknown",
+                         "detail": f"Die Kassennummer {register_no} steht nicht in der Artikelliste der Kasse "
+                                   "(Planer → Verkaufsartikel); Tippfehler?"})
+
+
 def _price(data: dict, warnings: list | None) -> tuple[bool, int | None]:
     """Preis aus der Eingabe (``price_per_kg``, R03-13): (angegeben?, Cent). Rundungshinweis → ``warnings``."""
     if "price_per_kg" not in data:
@@ -440,6 +450,7 @@ def create_in_tx(conn: sqlite3.Connection, data: dict, source: str = "admin",
             f"Einen {'Handelsware-Artikel' if clean['type'] == 'goods' else 'Rohstoff'} „{same['name']}“ gibt es "
             f"schon (Nummer {same['number']}).", field="name", code="name_taken")
     goods = _goods_fields(conn, data, clean["type"])
+    _register_warning(conn, goods.get("register_no"), warnings)
     cur = conn.execute(
         "INSERT INTO raw_material (number, name, display_name, type, tolerance_unit, tolerance_value, "
         "unit_size_g, unit_label, delivery_pack_g, delivery_pack_label, source, price_cents_per_kg, "
@@ -494,6 +505,8 @@ def update_in_tx(conn: sqlite3.Connection, raw_material_id: int, data: dict,
     for c, v in _goods_fields(conn, data, new_type, row).items():
         if v != row[c]:
             changes[c] = v
+            if c == "register_no":
+                _register_warning(conn, v, warnings)
     if not changes:
         return {"price_cents_per_kg": price_routed} if price_routed else {}
 
