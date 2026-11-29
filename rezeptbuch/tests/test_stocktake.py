@@ -86,7 +86,7 @@ def test_count_time_with_weighing_in_between(conn):
     res = st.close(conn, s["id"], {"confirm": True})
     assert res["stocktake"]["status"] == "closed" and stock_of(conn, rid) == 90000
     m = conn.execute("SELECT kind, note, source, stocktake_id, delta_g FROM stock_movement ORDER BY id DESC").fetchone()
-    assert tuple(m) == ("inventory", "Inventur 31.12.2026", "stocktake", s["id"], -25000)
+    assert tuple(m) == ("inventory", "Inventur 31.12.2099", "stocktake", s["id"], -25000)
 
 
 def test_uncounted_unchanged_or_zero(conn):
