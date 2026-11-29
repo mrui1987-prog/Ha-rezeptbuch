@@ -30,7 +30,8 @@ from typing import Callable
 from . import i18n
 from .device import Device
 from .ha_client import HAError, number, reported_ts
-from .mixing import litres_for, msg, plan, seconds_for
+from .learn import counter_suggestion, temperature_suggestions
+from .mixing import effective_preflow, litres_for, msg, plan, seconds_for, warm_temperature
 
 log = logging.getLogger(__name__)
 
@@ -110,15 +111,25 @@ class Engine:
     def unlock(self) -> None:
         self.store.set_locked(False)
 
+    def minutes_since_warm(self) -> float | None:
+        """Minutes since the last opening, if it was warm; None = pipe cold (0.1.1)."""
+        last = self.store.last_opening()
+        if not last or last["strand"] != "warm":
+            return None
+        return max(0.0, (self.store.clock() - last["created_at"]) / 60.0)
+
+    def _plan(self, cfg: dict, volume, target) -> dict:
+        return plan(cfg, self.store.strands(), volume, target, self.store.measured_counts(),
+                    self.minutes_since_warm())
+
     def preview(self, volume, target) -> dict:
-        cfg = self.store.config()
-        return plan(cfg, self.store.strands(), volume, target, self.store.measured_counts())
+        return self._plan(self.store.config(), volume, target)
 
     def start_dose(self, volume, target=None, confirm: bool = False) -> int:
         cfg = self.store.config()
         if cfg["mode"] == "calc_only":
             raise EngineError("mode_calc_only")
-        p = plan(cfg, self.store.strands(), volume, target, self.store.measured_counts())
+        p = self._plan(cfg, volume, target)
         if not p["ok"]:
             err = p["errors"][0]
             raise EngineError(err["key"], **err["params"])
@@ -144,8 +155,14 @@ class Engine:
             raise EngineError("probe_too_long", max=limit,
                               seconds=round(seconds_for(cal, limit), 1))
         self._claim(cfg)
-        run_id = self.store.create_run("probe", cfg["mode"], None, None,
-                                       {"strand": strand, "seconds": seconds})
+        strands = self.store.strands()
+        minutes = self.minutes_since_warm()
+        ctx = {"strand": strand, "seconds": seconds, "t_cold": cfg["temps"]["cold"],
+               "minutes_since_warm": minutes}
+        if strand == "warm":
+            ctx["t_warm"] = warm_temperature(cfg, strands["warm"]["flow_lpm"])[0]
+            ctx["preflow"] = round(effective_preflow(strands["warm"], minutes), 3)
+        run_id = self.store.create_run("probe", cfg["mode"], None, None, ctx)
         self.spawn(lambda: self._guard(run_id, lambda: self._probe(run_id, cfg, strand, seconds)))
         return run_id
 
@@ -161,7 +178,7 @@ class Engine:
         run_id = self.store.create_run("manual", cfg["mode"], kg, None,
                                        {"strand": strand, "seconds": seconds})
         net = seconds - cal["dead_s"]
-        flow = kg / net * 60.0 if net > 0.5 else None
+        flow = (kg + cal["offset_l"]) / net * 60.0 if net > 0.5 else None
         valid = int(flow is not None and kg >= cfg["limits"]["cup_hint_l"])
         self.store.add_step(run_id, idx=0, strand=strand, cmd_s=float(seconds), litres=float(kg),
                             manual_kg=float(kg), flow_lpm=flow, closure="manual",
@@ -194,6 +211,64 @@ class Engine:
         self.store.update_step(step_id, **changes)
         self.store.recalc_flow(step["strand"], cfg["limits"]["avg_runs"])
         return {"deviation_pct": deviation, "outlier": changes.get("flag") == "outlier"}
+
+    def measure_run(self, run_id: int, kg=None, temp_c=None) -> dict:
+        """Measurement after a run (0.1.1): scale kg and/or stirred bucket temperature.
+
+        Stores both on the run, enters kg as hand value of a single opening and
+        returns suggestions (factor/offset, preflow, temperatures) – nothing is
+        applied without the user's confirmation."""
+        for value in (kg, temp_c):
+            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
+                raise EngineError("manual_invalid")
+        if kg is None and temp_c is None:
+            raise EngineError("manual_invalid")
+        if kg is not None and kg <= 0:
+            raise EngineError("manual_invalid")
+        if temp_c is not None and not 0.0 <= temp_c <= 95.0:
+            raise EngineError("temp_invalid")
+        run = self.store.run(run_id)
+        if not run:
+            raise EngineError("step_unknown")
+        if run["status"] == "running":
+            raise EngineError("busy")
+        cfg = self.store.config()
+        strands = self.store.strands()
+        self.store.set_run_measure(run_id, kg, temp_c)
+        steps = [s for s in run["steps"] if s["closure"] != "manual"]
+        out: dict = {"run_id": run_id, "suggestions": [], "deviation_l": None, "deviation_pct": None}
+        delivered = sum(s["litres"] or 0.0 for s in run["steps"])
+        if kg is not None and delivered > 0:
+            out["deviation_l"] = round(delivered - kg, 3)
+            out["deviation_pct"] = round((delivered - kg) / kg * 100.0, 1)
+        if kg is not None and len(steps) == 1 and steps[0]["litres"] is not None:
+            res = self.set_manual_value(steps[0]["id"], kg)
+            out["outlier"] = res["outlier"]
+            strand = steps[0]["strand"]
+            sug = counter_suggestion(strand, strands[strand], self.store.weighed_points(strand))
+            if sug:
+                sug["params"]["strand"] = i18n.t("strand_" + strand, self.lang)
+                out["suggestions"].append(sug)
+        if temp_c is not None:
+            ctx = dict(run["plan"] or {})
+            total = kg if kg is not None else delivered
+            if run["kind"] == "probe":
+                warm = total if ctx.get("strand") == "warm" else None
+            else:
+                by = (run["result"] or {}).get("by_strand") or {}
+                ratio = (kg / delivered) if (kg is not None and delivered > 0) else 1.0
+                warm = by.get("warm", 0.0) * ratio if "warm" in by else None
+                ctx.setdefault("strand", "fixed" if run["mode"] == "fixed" else None)
+            out["suggestions"] += temperature_suggestions(run["kind"], ctx, cfg, strands,
+                                                          total or 0.0, warm, float(temp_c))
+            if ctx.get("t_expected") is not None:
+                out["t_expected"] = round(ctx["t_expected"], 1)
+            res = run["result"] or {}
+            if res.get("t_estimated") is not None:
+                out["t_expected"] = res["t_estimated"]
+            if out.get("t_expected") is not None:
+                out["t_deviation"] = round(temp_c - out["t_expected"], 1)
+        return out
 
     # ---- internals: claim / guard -------------------------------------------
     def _claim(self, cfg: dict) -> None:
@@ -399,9 +474,10 @@ class Engine:
             litres_raw = litres = 0.0
         else:
             litres_raw = round(z1 - z0, 4)
-            litres = litres_raw * cal["factor"]
+            gross = litres_raw * cal["factor"]
+            litres = max(0.0, gross - cal["offset_l"])  # scale litres (0.1.1: offset)
             net = cmd - cal["dead_s"]
-            flow = litres / net * 60.0 if net > 0.5 else None
+            flow = gross / net * 60.0 if net > 0.5 else None
         valid = closure == "timer" and flag is None and flow is not None
         if valid and litres < limits["cup_hint_l"]:
             valid = False
@@ -478,7 +554,7 @@ class Engine:
         rest = litres - got1
         if rest < MIN_REST_L:
             return got1, s1["litres"] is not None, idx + 1
-        t2 = cal["dead_s"] + rest / flow * 60.0
+        t2 = cal["dead_s"] + (rest + cal["offset_l"]) / flow * 60.0
         t2 = min(t2, seconds_for(cal, limits["max_volume_l"]))
         s2 = self._step(run_id, idx + 1, strand, t2, cfg, pause_min=0.0, wait_ack=wait_ack)
         steps.append(s2)
@@ -527,7 +603,9 @@ class Engine:
                "steps": [{k: s[k] for k in ("step_id", "strand", "cmd_s", "litres", "flag", "closure")}
                          for s in steps]}
         if cfg["mode"] == "mixed_same_valve" and p.get("t_warm") is not None and total > 0:
-            preflow = self.store.strands()["warm"]["preflow_l"]
+            preflow = p.get("preflow")
+            if preflow is None:
+                preflow = self.store.strands()["warm"]["preflow_l"]
             hot = max(0.0, delivered.get("warm", 0.0) - preflow)
             t = (hot * p["t_warm"] + (total - hot) * p["t_cold"]) / total
             out["t_estimated"] = round(t, 1)

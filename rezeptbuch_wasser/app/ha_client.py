@@ -118,6 +118,28 @@ class HAClient:
         data = self._request("GET", "/states")
         return data if isinstance(data, list) else []
 
+    def entity_meta(self, domains: set[str]) -> dict[str, dict]:
+        """Area and device per entity via one template (0.1.1, point 7).
+
+        The REST API has no registry access; the template functions
+        ``area_name``/``device_id``/``device_attr`` give the same information."""
+        doms = sorted(d for d in domains if d.replace("_", "").isalpha())
+        tpl = (
+            "{%- set ns = namespace(out=[]) -%}"
+            "{%- for s in states if s.domain in " + json.dumps(doms) + " -%}"
+            "{%- set d = device_id(s.entity_id) -%}"
+            "{%- set ns.out = ns.out + [[s.entity_id, area_name(s.entity_id) or '', d or '',"
+            " (device_attr(d, 'name_by_user') or device_attr(d, 'name') or '') if d else '']] -%}"
+            "{%- endfor -%}{{ ns.out | tojson }}"
+        )
+        data = self._request("POST", "/template", {"template": tpl})
+        out: dict[str, dict] = {}
+        if isinstance(data, list):
+            for row in data:
+                if isinstance(row, list) and len(row) == 4:
+                    out[row[0]] = {"area": row[1], "device_id": row[2], "device": row[3]}
+        return out
+
     def call_service(self, domain: str, service: str, data: dict) -> None:
         log.info("Dienst %s.%s %s", domain, service, json.dumps(data, ensure_ascii=False))
         self._request("POST", f"/services/{domain}/{service}", data)

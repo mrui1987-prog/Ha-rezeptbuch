@@ -1,7 +1,9 @@
 """Mixing and time calculation (no water, no Home Assistant).
 
-Model per strand: litres = flow × (seconds − dead time) ÷ 60, litres already in
-scale litres (1 l = 1 kg, density is inside the strand's correction factor).
+Model per strand: litres = flow × (seconds − dead time) ÷ 60 − offset, litres
+already in scale litres (1 l = 1 kg, density is inside the strand's correction
+factor; the offset is what the counter shows more than the scale per opening).
+The flow is the gross flow (counter × factor per minute).
 """
 
 from __future__ import annotations
@@ -16,16 +18,36 @@ def msg(key: str, **params) -> dict:
 
 def seconds_for(cal: dict, litres: float) -> float:
     """Commanded opening time for ``litres`` on a strand."""
-    return cal["dead_s"] + litres / cal["flow_lpm"] * 60.0
+    return cal["dead_s"] + (litres + cal.get("offset_l", 0.0)) / cal["flow_lpm"] * 60.0
 
 
 def litres_for(cal: dict, seconds: float) -> float:
-    return max(0.0, seconds - cal["dead_s"]) * cal["flow_lpm"] / 60.0
+    gross = max(0.0, seconds - cal["dead_s"]) * cal["flow_lpm"] / 60.0
+    return max(0.0, gross - cal.get("offset_l", 0.0))
+
+
+def effective_preflow(cal: dict, minutes_since_warm: float | None) -> float:
+    """Warm preflow depending on the history of the pipe (0.1.1, point 2).
+
+    ``minutes_since_warm`` is None when the pipe is cold (last opening was cold
+    or there was none). With ``cooldown_min`` = 0 the history is ignored.
+    """
+    cold = cal["preflow_l"]
+    cooldown = cal.get("cooldown_min", 0.0)
+    if cooldown <= 0 or minutes_since_warm is None:
+        return cold
+    share = min(1.0, max(0.0, minutes_since_warm) / cooldown)
+    hot = cal.get("preflow_hot_l", 0.0)
+    return hot + (cold - hot) * share
 
 
 def warm_temperature(cfg: dict, warm_flow_lpm: float) -> tuple[float, bool]:
-    """Effective warm temperature and whether the heater's power limits it (WD-3)."""
+    """Effective warm temperature and whether the heater's power limits it (WD-3).
+
+    A warm temperature measured at the outlet replaces the estimate (0.1.1)."""
     ws = cfg["warm_source"]
+    if ws.get("measured") is not None:
+        return ws["measured"], False
     if ws["type"] == "tank":
         return ws["temp"], False
     cold = cfg["temps"]["cold"]
@@ -51,7 +73,7 @@ def _part(strand: str, litres: float, cal: dict, limits: dict, single: bool) -> 
 
 
 def plan(cfg: dict, strands: dict, volume: float, target: float | None,
-         measured: dict | None = None) -> dict:
+         measured: dict | None = None, minutes_since_warm: float | None = None) -> dict:
     """Split ``volume`` litres at ``target`` °C into parts per strand.
 
     Returns ``ok`` (no errors), ``parts``, ``warnings``, ``errors``,
@@ -62,7 +84,8 @@ def plan(cfg: dict, strands: dict, volume: float, target: float | None,
     measured = measured or {}
     out = {"mode": mode, "volume": volume, "target": target, "parts": [],
            "warnings": [], "errors": [], "needs_confirm": False, "confirm": None,
-           "t_cold": cfg["temps"]["cold"], "t_warm": None, "t_expected": None}
+           "t_cold": cfg["temps"]["cold"], "t_warm": None, "t_expected": None,
+           "preflow": None, "minutes_since_warm": minutes_since_warm}
     if not isinstance(volume, (int, float)) or isinstance(volume, bool) or volume <= 0:
         out["errors"].append(msg("volume_invalid"))
         return _finish(out)
@@ -96,7 +119,8 @@ def plan(cfg: dict, strands: dict, volume: float, target: float | None,
     out["t_warm"] = t_warm
     if not measured.get("warm"):
         out["warnings"].append(msg("warm_unmeasured", flow=warm_cal["flow_lpm"]))
-    preflow = warm_cal["preflow_l"]
+    preflow = effective_preflow(warm_cal, minutes_since_warm)
+    out["preflow"] = round(preflow, 3)
 
     if target <= t_cold + EPS:
         out["needs_confirm"] = True
@@ -116,7 +140,7 @@ def plan(cfg: dict, strands: dict, volume: float, target: float | None,
     warm_run = hot + preflow
     if warm_run > volume:
         warm_run = volume
-        out["warnings"].append(msg("preflow_limits", preflow=preflow))
+        out["warnings"].append(msg("preflow_limits", preflow=round(preflow, 2)))
     cold_run = volume - warm_run
     out["parts"].append(_part("warm", warm_run, warm_cal, limits, single=True))
     if cold_run > EPS:

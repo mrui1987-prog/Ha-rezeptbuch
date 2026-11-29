@@ -9,6 +9,8 @@ let PLAN = null;
 let ENTITIES = [];
 let LANG = "de";
 let wizStep = 0;
+let RUNS = [];
+let FILTER = { area: "", device: "" };
 
 const $ = (id) => document.getElementById(id);
 
@@ -110,7 +112,7 @@ async function pollStatus() {
       if (r.flow_lpm != null) text += " · " + fmt(r.flow_lpm) + " l/min";
       if (st.last.run_id !== pollStatus.lastRun) {
         pollStatus.lastRun = st.last.run_id;
-        loadRuns();
+        loadRuns().then(() => fillMeasureRuns(st.last.run_id));
         loadConfig(false);
       }
       $("last").textContent = text;
@@ -154,12 +156,21 @@ function renderPlan(p) {
   const lines = [];
   if (p.t_warm != null && mode !== "fixed") lines.push(T("t_warm_eff") + ": " + fmt(p.t_warm, 1) + " °C");
   if (p.t_expected != null) lines.push(T("t_expected") + ": " + fmt(p.t_expected, 1) + " °C");
+  if (p.preflow != null && p.parts.some((x) => x.strand === "warm")) {
+    let line = T("plan_preflow", { preflow: p.preflow });
+    const cal = STRANDS.warm || {};
+    if (p.minutes_since_warm != null && cal.cooldown_min > 0 && p.minutes_since_warm < cal.cooldown_min) {
+      line += " – " + T("plan_pipe_hot", { min: Math.round(p.minutes_since_warm) });
+    }
+    lines.push(line);
+  }
   for (const w of p.warnings) lines.push("⚠ " + msgText(w));
   if (p.needs_confirm) lines.push("⚠ " + msgText(p.confirm));
   if (mode === "mixed_same_valve") {
     lines.push(p.parts[0] && p.parts[0].strand === "warm" ? T("mixer_warm_hint") : T("mixer_cold_hint"));
   }
   if (mode === "calc_only") lines.push(T("calc_only_hint"));
+  if (mode !== "calc_only") lines.push(T("stir_hint"));
   for (const line of lines) {
     const el = document.createElement("p");
     el.textContent = line;
@@ -215,8 +226,12 @@ function renderStrands() {
     const h = document.createElement("h4");
     h.textContent = T("strand_" + name);
     card.appendChild(h);
-    const fields = [["flow_lpm", "f_flow", "0.01"], ["dead_s", "f_dead", "0.1"], ["factor", "f_factor", "0.001"]];
-    if (name === "warm") fields.push(["preflow_l", "f_preflow", "0.01"]);
+    const fields = [["flow_lpm", "f_flow", "0.01"], ["dead_s", "f_dead", "0.1"], ["factor", "f_factor", "0.001"],
+      ["offset_l", "f_offset", "0.01"]];
+    if (name === "warm") {
+      fields.push(["preflow_l", "f_preflow", "0.01"], ["preflow_hot_l", "f_preflow_hot", "0.01"],
+        ["cooldown_min", "f_cooldown", "1"]);
+    }
     const inputs = {};
     for (const [key, label, step] of fields) {
       const l = document.createElement("label");
@@ -251,10 +266,130 @@ function renderStrands() {
   }
 }
 
+// ---- measurement after a run and temperatures (0.1.1) -------------------------------
+function runLitres(run) {
+  const r = run.result || {};
+  if (r.delivered != null) return r.delivered;
+  if (r.litres != null) return r.litres;
+  return run.steps.reduce((a, s) => a + (s.litres || 0), 0);
+}
+
+function fillMeasureRuns(selectId) {
+  const sel = $("measure-run");
+  const done = RUNS.filter((r) => r.status !== "running");
+  const current = selectId != null ? String(selectId) : sel.value;
+  sel.innerHTML = "";
+  if (!done.length) {
+    const o = document.createElement("option");
+    o.value = "";
+    o.textContent = T("measure_none");
+    sel.appendChild(o);
+    return;
+  }
+  for (const run of done) {
+    const o = document.createElement("option");
+    o.value = String(run.id);
+    let kind = T("kind_" + run.kind);
+    if (run.kind === "probe" && run.plan && run.plan.strand) kind += " " + T("strand_" + run.plan.strand);
+    if (run.kind === "dose" && run.target_c != null) kind += " " + fmt(run.volume_l) + " l / " + fmt(run.target_c, 1) + " °C";
+    const when = new Date(run.started_at * 1000).toLocaleString(LANG === "de" ? "de-DE" : "en-GB",
+      { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    o.textContent = T("measure_run", { id: run.id, kind, when, litres: runLitres(run) });
+    sel.appendChild(o);
+  }
+  if (done.some((r) => String(r.id) === current)) sel.value = current;
+  prefillMeasure();
+}
+
+function prefillMeasure() {
+  const id = $("measure-run").value;
+  if (prefillMeasure.last === id) return;  // same run: keep inputs and result
+  prefillMeasure.last = id;
+  const run = RUNS.find((r) => String(r.id) === id);
+  $("measure-kg").value = run && run.measured_kg != null ? run.measured_kg : "";
+  $("measure-c").value = run && run.measured_c != null ? run.measured_c : "";
+  $("measure-result").innerHTML = "";
+}
+
+async function applySuggestion(apply, button) {
+  try {
+    if (apply.kind === "strand") await api("PUT", "api/strands/" + apply.name, apply.values);
+    else await api("PUT", "api/temps", apply.values);
+    button.disabled = true;
+    button.textContent = T("applied");
+    await loadConfig(false);
+  } catch (e) { fail(e); }
+}
+
+async function doMeasure() {
+  const id = $("measure-run").value;
+  if (!id) return;
+  const box = $("measure-result");
+  box.innerHTML = "";
+  try {
+    const r = await api("POST", "api/runs/" + id + "/measure", { kg: num("measure-kg"), temp_c: num("measure-c") });
+    const lines = [];
+    if (r.deviation_l != null) lines.push(T("measure_dev", { dl: r.deviation_l, pct: fmt(r.deviation_pct, 1) }));
+    if (r.t_expected != null && num("measure-c") != null) {
+      lines.push(T("measure_temp", { exp: fmt(r.t_expected, 1), meas: fmt(num("measure-c"), 1), dev: fmt(r.t_deviation, 1) }));
+    }
+    for (const line of lines) {
+      const p = document.createElement("p");
+      p.textContent = line;
+      box.appendChild(p);
+    }
+    if (!r.suggestions.length) {
+      const p = document.createElement("p");
+      p.textContent = T("measure_ok");
+      box.appendChild(p);
+    }
+    for (const sug of r.suggestions) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const t = document.createElement("span");
+      t.textContent = "→ " + msgText(sug);
+      const b = document.createElement("button");
+      b.textContent = T("btn_apply");
+      b.onclick = () => applySuggestion(sug.apply, b);
+      row.append(t, b);
+      box.appendChild(row);
+    }
+    await loadRunsData();
+    loadConfig(false);
+  } catch (e) { fail(e); }
+}
+
+function fillTemps() {
+  const fixed = CFG.mode === "fixed";
+  document.querySelectorAll(".for-mixed-t").forEach((el) => el.classList.toggle("hidden", fixed));
+  document.querySelectorAll(".for-fixed-t").forEach((el) => el.classList.toggle("hidden", !fixed));
+  if (document.activeElement && document.activeElement.closest("#temps-box")) return;
+  $("t-cold").value = CFG.temps.cold;
+  $("t-fixed").value = CFG.temps.fixed;
+  $("t-warm").value = CFG.warm_source.measured != null ? CFG.warm_source.measured : "";
+  $("t-warm").placeholder = CFG.warm_source.type === "tank" ? CFG.warm_source.temp : CFG.warm_source.setpoint;
+}
+
+async function saveTemps() {
+  try {
+    const values = CFG.mode === "fixed" ? { fixed: num("t-fixed") }
+      : { cold: num("t-cold"), warm_measured: num("t-warm") };
+    await api("PUT", "api/temps", values);
+    toast(T("saved"));
+    await loadConfig(false);
+  } catch (e) { fail(e); }
+}
+
 // ---- runs ---------------------------------------------------------------------
+async function loadRunsData(selectId) {
+  try { RUNS = (await api("GET", "api/runs?limit=30")).runs; } catch (e) { return false; }
+  fillMeasureRuns(selectId);
+  return true;
+}
+
 async function loadRuns() {
-  let data;
-  try { data = await api("GET", "api/runs?limit=30"); } catch (e) { return; }
+  if (!(await loadRunsData())) return;
+  const data = { runs: RUNS };
   const box = $("runs");
   box.innerHTML = "";
   if (!data.runs.length) {
@@ -272,7 +407,10 @@ async function loadRuns() {
       const tr = document.createElement("tr");
       const cells = [
         i === 0 ? when : "", i === 0 ? T("kind_" + run.kind) : "",
-        i === 0 ? T("status_" + run.status) + (run.message ? " – " + T(run.message) : "") : "",
+        i === 0 ? T("status_" + run.status) + (run.message ? " – " + T(run.message) : "")
+          + (run.measured_kg != null || run.measured_c != null
+            ? " · " + T("measured_short") + (run.measured_kg != null ? " " + fmt(run.measured_kg, 3) + " kg" : "")
+              + (run.measured_c != null ? " " + fmt(run.measured_c, 1) + " °C" : "") : "") : "",
         s ? T("strand_" + s.strand) : "", s ? fmt(s.cmd_s, 1) : "", s && s.status_s != null ? fmt(s.status_s, 1) : "",
         s && s.litres != null ? fmt(s.litres) : "", s && s.flow_lpm != null ? fmt(s.flow_lpm) : "",
         s ? T("closure_" + s.closure) : "", s && s.flag ? T("flag_" + s.flag) : "",
@@ -284,6 +422,16 @@ async function loadRuns() {
         tr.appendChild(td);
       }
       const td = document.createElement("td");
+      if (i === 0 && run.status !== "running" && run.kind !== "manual") {
+        const m = document.createElement("button");
+        m.textContent = T("btn_measure_run");
+        m.onclick = () => {
+          showTab("probe");
+          fillMeasureRuns(run.id);
+          $("measure-box").scrollIntoView({ behavior: "smooth" });
+        };
+        td.appendChild(m);
+      }
       if (s && s.closure !== "manual") {
         const b = document.createElement("button");
         b.textContent = T("btn_manual");
@@ -311,8 +459,12 @@ const LIMIT_KEYS = ["max_volume_l", "buffer_pct", "buffer_min_s", "stage1_share"
   "pause_timeout_s", "two_stage_min_l", "cup_hint_l", "fixed_tol_c", "avg_runs", "outlier_pct",
   "lock_after", "poll_s", "close_retries", "close_retry_s"];
 
+function filteredEntities() {
+  return ENTITIES.filter((e) => (!FILTER.area || e.area === FILTER.area) && (!FILTER.device || e.device_id === FILTER.device));
+}
+
 function entityOptions(domains, optional, current, unit) {
-  const list = ENTITIES.filter((e) => domains.includes(e.entity_id.split(".")[0]) && (!unit || e.unit === unit || e.entity_id === current));
+  const list = filteredEntities().filter((e) => domains.includes(e.entity_id.split(".")[0]) && (!unit || e.unit === unit || e.entity_id === current));
   const values = (optional ? [""] : []).concat(list.map((e) => e.entity_id));
   if (current && !values.includes(current)) values.push(current);
   return values;
@@ -344,11 +496,10 @@ function renderSetup() {
     modes.appendChild(l);
   }
   const dev = cfg.device;
-  fillSelect($("f-valve"), entityOptions(["valve", "switch"], true, dev.valve), entityLabel, dev.valve);
-  fillSelect($("f-counter"), entityOptions(["sensor"], true, dev.counter, "L"), entityLabel, dev.counter);
-  fillSelect($("f-flow_sensor"), entityOptions(["sensor"], true, dev.flow_sensor), entityLabel, dev.flow_sensor);
-  fillSelect($("f-connection"), entityOptions(["binary_sensor"], true, dev.connection), entityLabel, dev.connection);
-  fillSelect($("f-duty_cycle"), entityOptions(["binary_sensor"], true, dev.duty_cycle), entityLabel, dev.duty_cycle);
+  const valve = ENTITIES.find((e) => e.entity_id === dev.valve);
+  FILTER = valve && valve.device_id ? { area: valve.area || "", device: valve.device_id } : { area: "", device: "" };
+  renderFilters();
+  renderDeviceSelects(dev);
   const timer = dev.timer;
   let kind = "none";
   if (timer) kind = timer.service === "hcu_integration.send_api_command" ? "hcu" : "custom";
@@ -361,6 +512,7 @@ function renderSetup() {
   $("f-setpoint").value = cfg.warm_source.setpoint;
   $("f-power").value = cfg.warm_source.power_kw;
   $("f-tank").value = cfg.warm_source.temp;
+  $("f-warm-measured").value = cfg.warm_source.measured != null ? cfg.warm_source.measured : "";
   const lim = $("limits");
   lim.innerHTML = "";
   for (const k of LIMIT_KEYS) {
@@ -376,6 +528,56 @@ function renderSetup() {
     lim.appendChild(l);
   }
   showWizard();
+}
+
+const DEVICE_FIELDS = [["valve", ["valve", "switch"], null], ["counter", ["sensor"], "L"],
+  ["flow_sensor", ["sensor"], null], ["connection", ["binary_sensor"], null], ["duty_cycle", ["binary_sensor"], null]];
+
+function renderDeviceSelects(values) {
+  for (const [key, domains, unit] of DEVICE_FIELDS) {
+    fillSelect($("f-" + key), entityOptions(domains, true, values[key], unit), entityLabel, values[key]);
+  }
+}
+
+function currentDeviceValues() {
+  const out = {};
+  for (const [key] of DEVICE_FIELDS) out[key] = $("f-" + key).value;
+  return out;
+}
+
+function renderFilters() {
+  const hasMeta = ENTITIES.some((e) => e.area || e.device_id);
+  $("filter-area").parentElement.classList.toggle("hidden", !hasMeta);
+  $("filter-device").parentElement.classList.toggle("hidden", !hasMeta);
+  const areas = [...new Set(ENTITIES.map((e) => e.area).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  fillSelect($("filter-area"), [""].concat(areas), (v) => v || T("filter_all"), FILTER.area);
+  const devices = new Map();
+  for (const e of ENTITIES) {
+    if (e.device_id && (!FILTER.area || e.area === FILTER.area)) devices.set(e.device_id, e.device || e.device_id);
+  }
+  const ids = [...devices.keys()].sort((a, b) => devices.get(a).localeCompare(devices.get(b)));
+  if (FILTER.device && !devices.has(FILTER.device)) FILTER.device = "";
+  fillSelect($("filter-device"), [""].concat(ids), (v) => (v ? devices.get(v) : T("filter_all")), FILTER.device);
+}
+
+function onFilterChange() {
+  const values = currentDeviceValues();
+  FILTER = { area: $("filter-area").value, device: $("filter-device").value };
+  renderFilters();
+  renderDeviceSelects(values);
+}
+
+function onValveChange() {
+  const values = currentDeviceValues();
+  const valve = ENTITIES.find((e) => e.entity_id === values.valve);
+  if (!valve || !valve.device_id) return;
+  FILTER = { area: valve.area || "", device: valve.device_id };
+  if (!values.counter) {
+    const counters = ENTITIES.filter((e) => e.device_id === valve.device_id && e.entity_id.startsWith("sensor.") && e.unit === "L");
+    if (counters.length === 1) values.counter = counters[0].entity_id;
+  }
+  renderFilters();
+  renderDeviceSelects(values);
 }
 
 function selectedMode() {
@@ -432,7 +634,8 @@ async function saveSetup() {
         timer: mode === "calc_only" ? null : await timerFromForm(),
       },
       temps: { cold: num("f-cold"), fixed: num("f-fixed") },
-      warm_source: { type: $("f-warm-type").value, setpoint: num("f-setpoint"), power_kw: num("f-power"), temp: num("f-tank") },
+      warm_source: { type: $("f-warm-type").value, setpoint: num("f-setpoint"), power_kw: num("f-power"), temp: num("f-tank"),
+        measured: num("f-warm-measured") },
       limits,
     };
     await api("PUT", "api/config", { config: cfg });
@@ -481,6 +684,7 @@ async function loadConfig(withEntities) {
   $("manual-box").classList.toggle("hidden", CFG.mode !== "calc_only");
   $("btn-probe").disabled = CFG.mode === "calc_only";
   renderStrands();
+  fillTemps();
   if (!data.configured) showBanner(T("not_configured"));
 }
 
@@ -512,8 +716,15 @@ async function init() {
   $("f-warm-type").onchange = showWizard;
   $("f-timer-kind").onchange = () => $("f-timer-json-wrap").classList.toggle("hidden", $("f-timer-kind").value !== "custom");
   $("btn-export").onclick = doExport;
+  $("btn-measure").onclick = doMeasure;
+  $("measure-run").onchange = prefillMeasure;
+  $("btn-temps").onclick = saveTemps;
+  $("filter-area").onchange = () => { $("filter-device").value = ""; onFilterChange(); };
+  $("filter-device").onchange = onFilterChange;
+  $("f-valve").onchange = onValveChange;
   $("import-file").onchange = doImport;
   await loadConfig(true);
+  await loadRunsData();
   if (!INFO.configured) showTab("setup");
   pollStatus();
 }

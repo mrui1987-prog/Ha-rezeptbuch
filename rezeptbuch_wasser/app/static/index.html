@@ -60,6 +60,23 @@
     </div>
     <p class="hint" data-t="probe_hint"></p>
     <button id="btn-probe" class="primary" data-t="btn_start">Start</button>
+    <div class="card" id="measure-box">
+      <h3 data-t="measure_title">Messung zum Lauf</h3>
+      <p class="hint" data-t="measure_hint"></p>
+      <label><span data-t="col_kind">Lauf</span><select id="measure-run"></select></label>
+      <label><span data-t="f_meas_kg"></span><input id="measure-kg" type="number" step="0.001" min="0" inputmode="decimal"></label>
+      <label><span data-t="f_meas_c"></span><input id="measure-c" type="number" step="0.1" inputmode="decimal"></label>
+      <button id="btn-measure" class="primary" data-t="btn_measure">Auswerten</button>
+      <div id="measure-result"></div>
+    </div>
+    <div class="card" id="temps-box">
+      <h3 data-t="temps_title">Temperaturen</h3>
+      <p class="hint" data-t="temps_hint"></p>
+      <label class="for-mixed-t"><span data-t="f_cold_meas"></span><input id="t-cold" type="number" step="0.1" inputmode="decimal"></label>
+      <label class="for-mixed-t"><span data-t="f_warm_meas"></span><input id="t-warm" type="number" step="0.1" inputmode="decimal"></label>
+      <label class="for-fixed-t"><span data-t="f_fixed_meas"></span><input id="t-fixed" type="number" step="0.1" inputmode="decimal"></label>
+      <button id="btn-temps" data-t="btn_save">Speichern</button>
+    </div>
     <h3 data-t="calib_title">Kalibrierung je Strang</h3>
     <div id="strands"></div>
   </section>
@@ -75,6 +92,8 @@
     </div>
     <div class="wizard hidden" data-step="1">
       <h3 data-t="setup_device">2. Ventil und Zähler</h3>
+      <label><span data-t="filter_area"></span><select id="filter-area"></select></label>
+      <label><span data-t="filter_device"></span><select id="filter-device"></select></label>
       <label><span data-t="f_valve"></span><select id="f-valve"></select></label>
       <label><span data-t="f_counter"></span><select id="f-counter"></select></label>
       <label><span data-t="f_flow_sensor"></span><select id="f-flow_sensor"></select></label>
@@ -90,6 +109,7 @@
     </div>
     <div class="wizard hidden" data-step="2">
       <h3 data-t="setup_temps">3. Temperaturen</h3>
+      <p class="hint" data-t="temps_hint"></p>
       <label><span data-t="f_cold"></span><input id="f-cold" type="number" step="0.1"></label>
       <label class="for-fixed"><span data-t="f_fixed"></span><input id="f-fixed" type="number" step="0.1"></label>
       <div class="for-mixed">
@@ -97,6 +117,7 @@
           <select id="f-warm-type"><option value="instant" data-t="warm_instant"></option><option value="tank" data-t="warm_tank"></option></select></label>
         <label class="for-instant"><span data-t="f_setpoint"></span><input id="f-setpoint" type="number" step="0.5"></label>
         <label class="for-instant"><span data-t="f_power"></span><input id="f-power" type="number" step="0.1"></label>
+        <label><span data-t="f_warm_measured"></span><input id="f-warm-measured" type="number" step="0.1"></label>
         <label class="for-tank"><span data-t="f_tank_temp"></span><input id="f-tank" type="number" step="0.5"></label>
       </div>
     </div>

@@ -14,7 +14,21 @@ from pathlib import Path
 
 from .config import DEFAULT_STRANDS, STRANDS, validate_config, validate_strand
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+STRAND_COLS = ("flow_lpm", "dead_s", "factor", "preflow_l", "offset_l", "preflow_hot_l",
+               "cooldown_min")
+
+# 0.1.1: counter offset, history-dependent preflow, measurement per run
+MIGRATIONS = {
+    2: (
+        "ALTER TABLE strands ADD COLUMN offset_l REAL NOT NULL DEFAULT 0",
+        "ALTER TABLE strands ADD COLUMN preflow_hot_l REAL NOT NULL DEFAULT 0",
+        "ALTER TABLE strands ADD COLUMN cooldown_min REAL NOT NULL DEFAULT 0",
+        "ALTER TABLE runs ADD COLUMN measured_kg REAL",
+        "ALTER TABLE runs ADD COLUMN measured_c REAL",
+    ),
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -67,14 +81,21 @@ class Store:
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
             row = self.db.execute("SELECT version FROM schema_version").fetchone()
+            version = row["version"] if row else 1
             if row is None:
-                self.db.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
+                self.db.execute("INSERT INTO schema_version (version) VALUES (1)")
+            for target in sorted(MIGRATIONS):
+                if version < target:
+                    for sql in MIGRATIONS[target]:
+                        self.db.execute(sql)
+                    self.db.execute("UPDATE schema_version SET version = ?", (target,))
+                    version = target
             for name in STRANDS:
                 d = DEFAULT_STRANDS[name]
                 self.db.execute(
-                    "INSERT OR IGNORE INTO strands (name, flow_lpm, dead_s, factor, preflow_l, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?)",
-                    (name, d["flow_lpm"], d["dead_s"], d["factor"], d["preflow_l"], self.clock()))
+                    f"INSERT OR IGNORE INTO strands (name, {', '.join(STRAND_COLS)}, updated_at)"
+                    f" VALUES (?, {', '.join('?' for _ in STRAND_COLS)}, ?)",
+                    (name, *[d[c] for c in STRAND_COLS], self.clock()))
 
     # ---- settings -------------------------------------------------------
     def get_setting(self, key: str, default=None):
@@ -118,20 +139,29 @@ class Store:
     def strands(self) -> dict:
         with self.lock:
             rows = self.db.execute("SELECT * FROM strands").fetchall()
-        return {r["name"]: {"flow_lpm": r["flow_lpm"], "dead_s": r["dead_s"],
-                            "factor": r["factor"], "preflow_l": r["preflow_l"],
-                            "updated_at": r["updated_at"]} for r in rows}
+        return {r["name"]: {**{c: r[c] for c in STRAND_COLS}, "updated_at": r["updated_at"]}
+                for r in rows}
 
     def save_strand(self, name: str, values: dict) -> dict:
         current = {k: v for k, v in self.strands()[name].items() if k != "updated_at"}
         current.update(values or {})
         clean = validate_strand(current, name)
         with self.lock, self.db:
-            self.db.execute("UPDATE strands SET flow_lpm = ?, dead_s = ?, factor = ?, preflow_l = ?,"
+            self.db.execute(f"UPDATE strands SET {', '.join(c + ' = ?' for c in STRAND_COLS)},"
                             " updated_at = ? WHERE name = ?",
-                            (clean["flow_lpm"], clean["dead_s"], clean["factor"], clean["preflow_l"],
-                             self.clock(), name))
+                            (*[clean[c] for c in STRAND_COLS], self.clock(), name))
         return clean
+
+    def save_temps(self, values: dict) -> dict:
+        """Correct the temperatures at any time (0.1.1): cold, fixed, warm_measured."""
+        cfg = self.config()
+        if "cold" in values:
+            cfg["temps"]["cold"] = values["cold"]
+        if "fixed" in values:
+            cfg["temps"]["fixed"] = values["fixed"]
+        if "warm_measured" in values:
+            cfg["warm_source"]["measured"] = values["warm_measured"]
+        return self.save_config(cfg)
 
     def measured_counts(self) -> dict:
         with self.lock:
@@ -195,6 +225,28 @@ class Store:
         sets = ", ".join(f"{k} = ?" for k in values)
         with self.lock, self.db:
             self.db.execute(f"UPDATE steps SET {sets} WHERE id = ?", list(values.values()) + [step_id])
+
+    def set_run_measure(self, run_id: int, kg: float | None, temp_c: float | None) -> None:
+        with self.lock, self.db:
+            self.db.execute("UPDATE runs SET measured_kg = ?, measured_c = ? WHERE id = ?",
+                            (kg, temp_c, run_id))
+
+    def last_opening(self) -> dict | None:
+        """Latest opening of the valve (or hand value) – for the state of the warm pipe."""
+        with self.lock:
+            row = self.db.execute("SELECT strand, created_at FROM steps"
+                                  " WHERE flag IS NULL OR flag NOT IN ('no_water')"
+                                  " ORDER BY id DESC LIMIT 1").fetchone()
+        return dict(row) if row else None
+
+    def weighed_points(self, strand: str, limit: int = 10) -> list[tuple[float, float]]:
+        """(counter litres, scale kg) of weighed single openings, oldest first."""
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT litres_raw, manual_kg FROM steps WHERE strand = ? AND manual_kg IS NOT NULL"
+                " AND litres_raw IS NOT NULL AND litres_raw > 0 AND closure != 'manual'"
+                " AND (flag IS NULL OR flag != 'reset') ORDER BY id DESC LIMIT ?", (strand, int(limit))).fetchall()
+        return [(r["litres_raw"], r["manual_kg"]) for r in reversed(rows)]
 
     def step(self, step_id: int) -> dict | None:
         with self.lock:

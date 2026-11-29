@@ -105,14 +105,15 @@ def test_emergency_close_when_no_close_report(rig):
     assert step["closure"] == "emergency" and step["valid"] == 0
     names = rig.ha.service_names()
     assert names[0] == TIMER and CLOSE in names and NOTIFY in names
-    # deadline = 20 s + max(5 %, 10 s) = 30 s after the command
-    assert rig.ha.times_of(CLOSE)[0] - rig.ha.times_of(TIMER)[0] == pytest.approx(30.0, abs=0.6)
+    # deadline = 20 s + max(5 %, 15 s) = 35 s after the command (0.1.1: 15 s minimum)
+    assert rig.ha.times_of(CLOSE)[0] - rig.ha.times_of(TIMER)[0] == pytest.approx(35.0, abs=0.6)
 
 
 def test_emergency_buffer_is_five_percent_for_long_runs(rig):
     rig.ha.ignore_timer = True
-    rig.engine.start_probe("cold", 80)  # 80 s → buffer max(4 s, 10 s) = 10 s
-    assert rig.ha.times_of(CLOSE)[0] - rig.ha.times_of(TIMER)[0] == pytest.approx(90.0, abs=0.6)
+    rig.store.save_strand("cold", {"flow_lpm": 5.0})
+    rig.engine.start_probe("cold", 340)  # 340 s → buffer max(17 s, 15 s) = 17 s
+    assert rig.ha.times_of(CLOSE)[0] - rig.ha.times_of(TIMER)[0] == pytest.approx(357.0, abs=0.6)
 
 
 def test_emergency_close_is_repeated_and_reported(rig):
@@ -214,8 +215,8 @@ def test_fixed_two_stage_hits_volume_with_pause(make_rig):
     secs = opened_seconds(rig.ha)
     assert len(secs) == 2 and secs[0] == 24.0
     t_open = rig.ha.times_of(TIMER)
-    # stage 2 only after the close report (24 + 0.5 + 2 s) and at least 10 s of pause
-    assert t_open[1] - t_open[0] >= 24 + 0.5 + 2.0 + 10.0 - 0.01
+    # stage 2 only after the close report (24 + 0.5 + 2 s) and at least 5 s of pause
+    assert t_open[1] - t_open[0] >= 24 + 0.5 + 2.0 + 5.0 - 0.01
     assert run["result"]["delivered"] == pytest.approx(10.0, abs=0.12)
     assert rig.ha.delivered * 0.976 == pytest.approx(10.0, abs=0.15)
     assert all(s["valid"] == 1 for s in run["steps"])

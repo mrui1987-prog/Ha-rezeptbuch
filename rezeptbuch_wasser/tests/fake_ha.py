@@ -71,6 +71,7 @@ class FakeHA:
         self.physical_open_since: float | None = None
         self.delivered = 0.0              # actuator litres that really flowed
         self.entities: dict[str, dict] = {}
+        self.meta: dict[str, dict] = {}    # area/device per entity (template in real HA)
         now = self.clock.now - 3600
         self.set(VALVE, "closed", {"device_id": DEVICE_ID, "channel_index": 1,
                                    "functional_channel_type": "WATERING_ACTUATOR_CHANNEL",
@@ -107,6 +108,12 @@ class FakeHA:
 
     def states(self):
         return [self.get_state(e) for e in self.entities]
+
+    def entity_meta(self, domains):
+        if "entity_meta" in self.fail_services:
+            from app.ha_client import HAError
+            raise HAError("simulated")
+        return {e: m for e, m in self.meta.items() if e.split(".", 1)[0] in domains}
 
     def counter(self) -> float:
         return float(self.entities[COUNTER]["state"])
