@@ -8,6 +8,7 @@ aufgerundet (R10-P3). Aufträge entstehen über ``production.orders.prepare_orde
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from fractions import Fraction
@@ -445,6 +446,54 @@ def _plan(entry: dict, info: dict) -> None:
     entry.update(target_g=target, doughs=engine.plan_doughs(target, limit, n, "even"), surcharge_g=z)
 
 
+_QTY_PARTS = re.compile(r"(\d+) (Stück|halbe|ganze)")
+
+
+def _qty_counts(text: str | None) -> dict:
+    counts = {"Stück": 0, "halbe": 0, "ganze": 0}
+    for number, kind in _QTY_PARTS.findall(text or ""):
+        counts[kind] += int(number)
+    return counts
+
+
+def _delta_sources(conn, sources: list[dict], day: str, order_no: int, rid: int) -> list[dict]:
+    """„Zusatzauftrag anlegen“: jeder Auftrag zeigt nur, was für ihn eingetragen wurde (Michael, 30.11.2026, 00:27).
+
+    Gab es für Rezept/Tag/Auftragsnummer schon angelegte Aufträge, zeigt der Zusatzauftrag je Artikel nur die
+    zusätzliche Menge (Stück/halbe/ganze einzeln abgezogen, Gramm ebenso); Artikel ohne Mehrmenge fallen weg."""
+    out = []
+    for src in sources:
+        rows = conn.execute(
+            "SELECT s.quantity_text, s.amount_g FROM order_article_source s "
+            "JOIN production_order o ON o.id = s.order_id "
+            "WHERE o.recipe_id = ? AND s.plan_date = ? AND s.order_no = ? AND s.article_id = ? AND s.carryover = 0",
+            (rid, day, order_no, src["article_id"])).fetchall()
+        if not rows:
+            out.append(src)
+            continue
+        old = {"Stück": 0, "halbe": 0, "ganze": 0}
+        old_g = 0
+        for r in rows:
+            for k, v in _qty_counts(r["quantity_text"]).items():
+                old[k] += v
+            old_g += r["amount_g"] or 0
+        new = _qty_counts(src["quantity_text"])
+        diff = {k: new[k] - old[k] for k in new}
+        amount = max(0, src["amount_g"] - old_g)
+        if min(diff.values()) < 0:                      # Mengenart umgestellt: nur noch den Gramm-Unterschied zeigen
+            text = "Mehrbedarf"
+            whole_text = None
+        else:
+            if not any(diff.values()) and not amount:
+                continue
+            text = quantity_text(diff["Stück"], diff["halbe"], diff["ganze"])
+            per = conn.execute("SELECT pieces_per_whole FROM sales_article WHERE id = ?",
+                               (src["article_id"],)).fetchone()
+            whole_text = pieces_info(text, per["pieces_per_whole"] if per else None)["whole_text"]
+        out.append({**src, "quantity_text": text, "whole_text": whole_text, "amount_g": amount})
+    return out
+
+
 def preview(conn: sqlite3.Connection, dates: list[str], choices: dict, *, subtract: str | None = None) -> dict:
     """Vorschau. ``subtract``: ``replace`` (gestartete/fertige abziehen) oder ``delta`` (alle angelegten abziehen)."""
     dem = demand(conn, dates)
@@ -481,8 +530,11 @@ def preview(conn: sqlite3.Connection, dates: list[str], choices: dict, *, subtra
             for pid, pw in p["pieces"].items():
                 acc = pieces.setdefault(pid, {"count": Fraction(0), "weight_g": pw["weight_g"], "label": pw["label"]})
                 acc["count"] += pw["count"]
-            for s in p["sources"].values():
-                sources.append({k: v for k, v in s.items() if k != "grams"} | {"amount_g": _ceil(s["grams"])})
+            part_sources = [{k: v for k, v in s.items() if k != "grams"} | {"amount_g": _ceil(s["grams"])}
+                            for s in p["sources"].values()]
+            if subtract == "delta" and ex:
+                part_sources = _delta_sources(conn, part_sources, day, no, rid)
+            sources.extend(part_sources)
         demand_g = _ceil(demand_total)
         effective = max(0, demand_g - subtracted)
         if subtract == "delta" and subtracted > demand_g:
@@ -675,7 +727,7 @@ def commit_run(conn: sqlite3.Connection, run_id: int, data) -> dict:
         raise ConflictError("Dieser Planlauf ist schon angelegt.", code="run_done")
     mode = (data or {}).get("mode") if isinstance(data, dict) else None
     if mode not in (None, "replace", "delta"):
-        raise ValidationError("„Ersetzen“ oder „Nur Unterschied“.", field="mode")
+        raise ValidationError("„Ersetzen“ oder „Zusatzauftrag anlegen“.", field="mode")
     dates = json.loads(row["dates"])
     choices = clean_choices(json.loads(row["choices"] or "{}"))
     first = preview(conn, dates, choices)
@@ -686,7 +738,7 @@ def commit_run(conn: sqlite3.Connection, run_id: int, data) -> dict:
     existing = [x for x in first["entries"] if x["existing"]]
     if existing and mode is None:
         raise ConflictError("Für einige Aufträge gibt es schon angelegte Aufträge aus früheren Läufen. "
-                            "„Ersetzen“ oder „Nur Unterschied dazu“?", code="existing_orders",
+                            "„Ersetzen“ oder „Zusatzauftrag anlegen“?", code="existing_orders",
                             entries=[{"key": x["key"], "recipe_id": x["recipe_id"], "existing": x["existing"]}
                                      for x in existing])
     prev = preview(conn, dates, choices, subtract=mode) if mode else first

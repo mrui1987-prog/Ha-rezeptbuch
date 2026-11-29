@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.53 – Planer: „Zusatzauftrag anlegen“ zeigt nur die Zusatzmenge
+
+Entscheidung Michael 30.11.2026, 00:27: Die Wahl „Nur Unterschied dazu“ heißt jetzt **„Zusatzauftrag anlegen“**. Jeder Auftrag zeigt nur, was für ihn eingetragen wurde: Wird derselbe Auftrag von 100 auf 150 Stück erhöht, zeigt der Zusatzauftrag unter „Artikel“ **50 Stück** (nicht 150) und nur seine Gramm. Der alte Auftrag bleibt unverändert. Mehrere Zusätze zählen sich zusammen (100 + 50, dann 170 → der zweite Zusatz zeigt 20 Stück). Getrennt angelegte Aufträge (Auftrag 1, Auftrag 2) bleiben getrennt; zusammengefasst wird nur, was man im Planer ausdrücklich zusammenfasst. Nur Anzeige und Text; die Teigmengen ändern sich nicht. Neuer Test in `test_planner.py`.
+
 ## 0.10.52 – Inventur nach dem Detailkonzept (docs/inventur.md): Stichtag, Zwischeninventur, Zählseite
 
 Auftrag Michael 29.11.2026, 21:35 („Alle fehlenden Teile nacheinander“): Die Inventur 0.10.35 folgte dem Grundriss in docs/strichcode.md; ergänzt sind jetzt die freigegebenen Punkte K03-64 bis K03-71 aus docs/inventur.md.

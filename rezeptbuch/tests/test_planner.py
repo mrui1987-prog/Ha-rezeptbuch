@@ -192,6 +192,24 @@ def test_existing_replace_and_delta(conn, world):
     assert conn.execute("SELECT count(*) FROM production_order").fetchone()[0] == len(rep["created"])
 
 
+def test_zusatzauftrag_zeigt_nur_die_zusatzmenge(conn, world):
+    """„Zusatzauftrag anlegen“ (Michael 30.11.2026): jeder Auftrag zeigt nur, was für ihn eingetragen wurde."""
+    plan.save_plan(conn, FR, {"lines": [{"article_id": world["tasche"], "order_no": 1, "pieces": 100}]})
+    first = plan.commit_run(conn, plan.create_run(conn, {"dates": [FR]})["id"], {})
+    plan.save_plan(conn, FR, {"lines": [{"article_id": world["tasche"], "order_no": 1, "pieces": 150}]})
+    delta = plan.commit_run(conn, plan.create_run(conn, {"dates": [FR]})["id"], {"mode": "delta"})
+    alt = plan.order_articles(conn, first["created"][0])["articles"]
+    neu = plan.order_articles(conn, delta["created"][0])["articles"]
+    assert [a["quantity_text"] for a in alt] == ["100 Stück"]
+    assert [a["quantity_text"] for a in neu] == ["50 Stück"]            # nur der Zusatz, nicht 150
+    assert neu[0]["amount_g"] == 1500
+    # noch einmal erhöht: der zweite Zusatz zeigt wieder nur seinen Teil (alt + Zusatz werden zusammengezählt)
+    plan.save_plan(conn, FR, {"lines": [{"article_id": world["tasche"], "order_no": 1, "pieces": 170}]})
+    delta2 = plan.commit_run(conn, plan.create_run(conn, {"dates": [FR]})["id"], {"mode": "delta"})
+    zwei = plan.order_articles(conn, delta2["created"][0])["articles"]
+    assert [a["quantity_text"] for a in zwei] == ["20 Stück"]
+
+
 def test_errors_block_commit(conn, world):
     conn.execute("UPDATE recipe SET locked = 1 WHERE id = ?", (world["kirsch"],))
     plan.save_plan(conn, FR, {"lines": [{"article_id": world["tasche"], "pieces": 10}]})
