@@ -19,12 +19,12 @@ router = APIRouter(prefix="/api/v1", tags=["stocktake"])
 admin = [Depends(require_admin)]
 
 
-def _ids(text: str | None) -> list[int] | None:
+def _ids(text: str | None, field: str = "zero_ids") -> list[int] | None:
     if text is None or text == "":
         return None
     parts = [p.strip() for p in text.split(",") if p.strip()]
     if not all(p.isdigit() for p in parts):
-        raise ValidationError("Ungültige Auswahl.", field="zero_ids")
+        raise ValidationError("Ungültige Auswahl.", field=field)
     return [int(p) for p in parts]
 
 
@@ -72,6 +72,15 @@ def export_xlsx(stocktake_id: int, db: sqlite3.Connection = Depends(get_db)):
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@router.get("/admin/stocktakes/{stocktake_id}/countlist.xlsx", dependencies=admin)
+def countlist_xlsx(stocktake_id: int, db: sqlite3.Connection = Depends(get_db)):
+    """Zählliste als .xlsx (K03-65): je Lagerort ein Abschnitt mit Seitenumbruch, blind."""
+    data, name = service.countlist_xlsx(db, stocktake_id)
+    return Response(content=data,
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @router.get("/admin/stocktakes/{stocktake_id}/countlist", dependencies=admin)
 def countlist(stocktake_id: int, db: sqlite3.Connection = Depends(get_db)):
     """Zählliste zum Drucken (nach Lagerort, ohne Preise und Buchbestand); gedruckt wird in der Seite."""
@@ -79,9 +88,12 @@ def countlist(stocktake_id: int, db: sqlite3.Connection = Depends(get_db)):
 
 
 @router.get("/admin/stocktakes/{stocktake_id}", dependencies=admin)
-def detail(stocktake_id: int, zero_ids: str | None = None, db: sqlite3.Connection = Depends(get_db)):
-    """Vorschau (offen: gezählt, Buchbestand, Differenz, Wert) bzw. Ergebnis (abgeschlossen)."""
-    return service.detail(db, stocktake_id, _ids(zero_ids))
+def detail(stocktake_id: int, zero_ids: str | None = None, keep_ids: str | None = None,
+           no_start_ids: str | None = None, db: sqlite3.Connection = Depends(get_db)):
+    """Vorschau (offen: gezählt, Buchbestand, Differenz, Stichtag, Wert) bzw. Ergebnis (abgeschlossen).
+    ``zero_ids`` ungezählte auf 0, ``keep_ids`` archivierte unverändert, ``no_start_ids`` ohne Bestandsführung."""
+    return service.detail(db, stocktake_id, _ids(zero_ids), _ids(keep_ids, "keep_ids"),
+                          _ids(no_start_ids, "no_start_ids"))
 
 
 @router.post("/admin/stocktakes/{stocktake_id}/close", dependencies=admin)

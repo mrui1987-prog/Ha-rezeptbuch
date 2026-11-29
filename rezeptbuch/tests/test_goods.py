@@ -259,7 +259,7 @@ def test_stocktake_subtotals(conn):
     conn.execute("UPDATE raw_material SET price_cents_per_kg = 50 WHERE id = ?", (cola["id"],))
     conn.execute("UPDATE raw_material SET price_cents_per_kg = 150 WHERE id = ?", (pfand["id"],))
     stock.receipt(conn, cola["id"], {"amount_kg": "24"})
-    st = stocktake.create(conn, {"name": "Test", "stichtag": "2026-11-27"})
+    st = stocktake.create(conn, {"name": "Test", "stichtag": "2099-12-31"})
     stocktake.add_count(conn, {"raw_material_id": cola["id"], "packs": 20})
     stocktake.add_count(conn, {"raw_material_id": pfand["id"], "amount_kg": "4"})
     res = stocktake.close(conn, st["id"], {"confirm": True})

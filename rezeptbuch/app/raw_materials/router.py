@@ -40,12 +40,15 @@ def list_raw_materials(search: str | None = None, include_archived: bool = False
                        zero_percent: bool = False, below_alert: bool = False,
                        status: str | None = None, type: str | None = None, stock: str | None = None,
                        no_price: bool = False, unused: bool = False, dealer_id: int | None = None,
-                       no_source: bool = False, db: sqlite3.Connection = Depends(get_db)):
-    """Liste mit den Filtern der Rohstoffverwaltung (M03-22); ohne PIN lesbar (R03-16, M03-13)."""
+                       no_source: bool = False, interim: bool = False,
+                       db: sqlite3.Connection = Depends(get_db)):
+    """Liste mit den Filtern der Rohstoffverwaltung (M03-22); ohne PIN lesbar (R03-16, M03-13).
+    ``interim``: nur Rohstoffe mit Haken „Zwischeninventur“ (K03-66)."""
     return service.list_raw_materials(db, search=search, include_archived=include_archived,
                                       zero_percent=zero_percent, below_alert=below_alert,
                                       status=status, type_=type, stock=stock, no_price=no_price,
-                                      unused=unused, dealer_id=dealer_id, no_source=no_source)
+                                      unused=unused, dealer_id=dealer_id, no_source=no_source,
+                                      interim=interim)
 
 
 @router.get("/raw-materials/{raw_material_id}")

@@ -73,7 +73,7 @@ def test_counts_add_up_over_locations_and_done_rule(conn):
 def test_count_time_with_weighing_in_between(conn):
     """Zählzeitpunkt (5.4): Neuer Bestand = gezählt + Bewegungen seit der Zählung."""
     rid = tracked(conn, 1, "Weizenmehl 550", 100000, price=60)
-    s = st.create(conn, {"name": "Inventur", "stichtag": "2026-12-31"})
+    s = st.create(conn, {"name": "Inventur", "stichtag": "2099-12-31"})
     st.add_count(conn, {"raw_material_id": rid, "packs": 3})           # 75 kg gezählt, Buch 100 kg
     book(conn, rid, "consumption", -10000)                             # danach verwogen
     book(conn, rid, "receipt", 25000)                                  # und geliefert
@@ -81,7 +81,8 @@ def test_count_time_with_weighing_in_between(conn):
     ln = pv["lines"][0]
     assert ln["counted"] == 75000 and ln["since_count"] == 15000 and ln["book_before"] == 115000
     assert ln["stock_after"] == 90000 and ln["diff"] == -25000
-    assert ln["value_cents"] == 4500                                   # 75 kg × 0,60 €
+    # Wert zum Stichtag (K03-64): vor dem 31.12. gezählt → Bewegungen bis 24:00 dazu (Fortschreibung)
+    assert ln["stock_at_cutoff"] == 90000 and ln["value_cents"] == 5400      # 90 kg × 0,60 €
     res = st.close(conn, s["id"], {"confirm": True})
     assert res["stocktake"]["status"] == "closed" and stock_of(conn, rid) == 90000
     m = conn.execute("SELECT kind, note, source, stocktake_id, delta_g FROM stock_movement ORDER BY id DESC").fetchone()
@@ -179,7 +180,7 @@ def test_export_xlsx(conn):
     data, name = st.export_xlsx(conn, s["id"])
     assert name == "Inventur_2026-12-31_Jahresinventur_2026.xlsx"
     wb = load_workbook(io.BytesIO(data))
-    assert wb.sheetnames == ["Inventur", "ohne Preis"]
+    assert wb.sheetnames == ["Inventur", "Differenzen", "Zählungen", "ohne Preis"]
     texts = [c for row in wb["Inventur"].iter_rows(values_only=True) for c in row if c is not None]
     assert "Zwischensumme Rohstoffe" in texts and "Zwischensumme Hilfs- und Betriebsstoffe" in texts
     assert 30.0 in texts and 6.0 in texts and 36.0 in texts

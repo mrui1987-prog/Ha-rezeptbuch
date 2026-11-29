@@ -30,4 +30,4 @@ def test_upgrade_from_0015(tmp_path):
     conn.close()
     conn = init_database(db, backup_dir=tmp_path / "b")
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-    assert conn.execute("SELECT max(version) FROM migration_log").fetchone()[0] == 16
+    assert conn.execute("SELECT max(version) FROM migration_log").fetchone()[0] >= 16

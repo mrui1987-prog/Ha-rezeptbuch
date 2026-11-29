@@ -1,4 +1,4 @@
-"""Inventur, Teil I1 (Modul 03, docs/strichcode.md 5, VC03-e).
+"""Inventur, Teil I1 (Modul 03, docs/strichcode.md 5, VC03-e; Detailkonzept docs/inventur.md, K03-63 bis K03-72).
 
 Ablauf: anlegen (PIN) → zählen (ohne PIN, blind: ohne Buchbestand und ohne Preise) → Vorschau und Abschluss
 (PIN) → Export .xlsx. Höchstens eine offene Inventur.
@@ -7,10 +7,14 @@ Mengen stehen in derselben Einheit wie ``raw_material.stock_g``: Gramm, bei Hilf
 1 Verpackungseinheit = 1000 (Strichcode S1). Preis „je kg“ ist bei Hilfs- und Betriebsstoffen der Preis je
 Verpackungseinheit (H-B); Wert = Menge × Preis / 1000 gilt damit für beide Arten.
 
-Zählzeitpunkt (Abschnitt 5.4): Jeder Zähleintrag merkt sich den Buchbestand im Moment der Zählung. Beim
-Abschluss gilt: neuer Bestand = gezählt + Bewegungen seit der Zählung. Bezug ist der **letzte** Zähleintrag des
-Rohstoffs (Hinweis Claude: Bewegungen lassen sich keinem Lagerort zuordnen; nach dem letzten Eintrag ist der
-Rohstoff fertig gezählt).
+Zwei Rechnungen je gezähltem Rohstoff (docs/inventur.md 7), beide aus ``stock_movement``; Bezug ist der **letzte**
+Zähleintrag des Rohstoffs (Hinweis Claude, docs/strichcode.md 17):
+
+* **Neuer Bestand (wird gebucht)** = gezählt + Bewegungen seit der Zählung bis zum Abschluss (S7).
+* **Bestand am Stichtag (für den Wert, K03-64)** = gezählt + Bewegungen zwischen Zählung und Stichtag 24:00
+  Ortszeit: vor dem Stichtag gezählt → Bewegungen bis 24:00 dazu (Fortschreibung); danach gezählt →
+  Bewegungen seit 24:00 heraus (Rückrechnung). Vorher/nachher entscheidet ``last_movement_id`` (höchste
+  Buchungsnummer im Moment der Zählung), auch bei Bewegungen in derselben Sekunde.
 """
 
 from __future__ import annotations
@@ -18,19 +22,29 @@ from __future__ import annotations
 import io
 import re
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
 
 from ..db import transaction
 from ..errors import ConflictError, NotFoundError, ValidationError
 from ..raw_materials import stock
 from ..raw_materials.models import AID_UNIT, normalize_text
 
-SCOPES = {"stocked": "alle bestandsgeführten", "active": "alle aktiven"}
+SCOPES = {"stocked": "alle bestandsgeführten", "active": "alle aktiven",
+          "interim": "Zwischeninventur (Haken am Rohstoff)"}
 STATUS_TEXT = {"open": "offen", "closed": "abgeschlossen", "cancelled": "verworfen"}
+ACTION_TEXT = {"set": "gezählt", "start": "gezählt, Bestandsführung beginnt",
+               "counted_only": "gezählt, ohne Bestandsführung", "unchanged": "nicht gezählt – Buchbestand",
+               "zero": "nicht gezählt – auf 0"}
+COUNTED = ("set", "start", "counted_only")
 SOURCE = "stocktake"            # Quelle der Inventur-Buchungen in stock_movement
 MAX_NAME = 60
 NO_LOCATION = "ohne Lagerort"
+BACKUP_PREFIX = "pre_stocktake_"
+BACKUP_KEEP = 5
+BIG_DIFF_PERCENT = 10           # Hervorhebung ab ±10 % oder ±1 Gebinde (K03-69), nur Anzeige
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_UTC = "%Y-%m-%dT%H:%M:%SZ"
 
 
 # -- Hilfen ----------------------------------------------------------------------------
@@ -47,6 +61,12 @@ def value_cents(qty: int | None, price_cents: int | None) -> int | None:
         return None
     q, r = divmod(max(qty, 0) * price_cents, 1000)
     return q + (1 if r >= 500 else 0)
+
+
+def cutoff_utc(stichtag: str) -> str:
+    """Ende des Stichtags (24:00 Ortszeit des Add-ons, logsetup) als UTC-Zeitstempel wie in ``created_at``."""
+    end = datetime.combine(date.fromisoformat(stichtag) + timedelta(days=1), time(0, 0))
+    return end.astimezone().astimezone(timezone.utc).strftime(_UTC)
 
 
 def _int_id(value, field: str) -> int:
@@ -81,6 +101,10 @@ def _head(row) -> dict:
             "missing_price_count": row["missing_price_count"], "note": row["note"]}
 
 
+def _last_movement_id(conn) -> int:
+    return conn.execute("SELECT coalesce(max(id), 0) FROM stock_movement").fetchone()[0]
+
+
 # -- Anlegen, Liste, Verwerfen ----------------------------------------------------------
 
 def list_stocktakes(conn: sqlite3.Connection) -> list[dict]:
@@ -90,7 +114,7 @@ def list_stocktakes(conn: sqlite3.Connection) -> list[dict]:
 
 
 def create(conn: sqlite3.Connection, payload: dict) -> dict:
-    """Inventur anlegen (PIN im Router): Stichtag, Bezeichnung, Umfang."""
+    """Inventur anlegen (PIN im Router): Stichtag, Bezeichnung, Umfang (bestandsgeführt / aktiv / Zwischeninventur)."""
     name = payload.get("name")
     name = normalize_text(name) if isinstance(name, str) else ""
     if not name or len(name) > MAX_NAME:
@@ -105,12 +129,16 @@ def create(conn: sqlite3.Connection, payload: dict) -> dict:
         raise ValidationError("Ungültiger Stichtag.", field="stichtag") from None
     scope = payload.get("scope") or "stocked"
     if scope not in SCOPES:
-        raise ValidationError("Umfang: alle bestandsgeführten oder alle aktiven Rohstoffe.", field="scope")
+        raise ValidationError("Umfang: alle bestandsgeführten, alle aktiven oder Zwischeninventur.", field="scope")
     note = stock._note(payload.get("note"))
     with transaction(conn):
         if _open_row(conn) is not None:
             raise ConflictError("Es ist schon eine Inventur offen – erst abschließen oder verwerfen.",
                                 code="stocktake_open")
+        if scope == "interim" and not conn.execute(
+                "SELECT 1 FROM raw_material WHERE archived = 0 AND interim_stocktake = 1").fetchone():
+            raise ConflictError("Kein Rohstoff hat den Haken „Zwischeninventur“ – erst am Rohstoff setzen "
+                                "(Rohstoffseite oder Sammelaktion).", field="scope", code="no_interim")
         new_id = conn.execute("INSERT INTO stocktake (name, stichtag, scope, note) VALUES (?, ?, ?, ?)",
                               (name, day, scope, note)).lastrowid
     return _head(_stocktake(conn, new_id))
@@ -132,20 +160,27 @@ def cancel(conn: sqlite3.Connection, stocktake_id: int) -> dict:
 _ITEM_SQL = (
     "SELECT r.id, r.number, r.name, r.display_name, r.type, r.archived, r.stock_g, r.unit_size_g, r.unit_label, "
     "r.delivery_pack_g, r.delivery_pack_label, r.price_cents_per_kg, r.location1_id, r.location1_label, r.is_deposit, "
-    "r.location2_id, r.location2_label, l1.name AS location1_name, l1.sort AS location1_sort, "
+    "r.location2_id, r.location2_label, r.interim_stocktake, l1.name AS location1_name, l1.sort AS location1_sort, "
     "l2.name AS location2_name, l2.sort AS location2_sort "
     "FROM raw_material r LEFT JOIN storage_location l1 ON l1.id = r.location1_id "
     "LEFT JOIN storage_location l2 ON l2.id = r.location2_id ")
 
 
 def _items(conn, st) -> list[sqlite3.Row]:
-    """Rohstoffe im Umfang der Inventur (aktiv; bei ``stocked`` nur mit Bestandsführung) plus alle, die schon
-    gezählt wurden (auch wenn sie außerhalb des Umfangs liegen). Hilfs- und Betriebsstoffe einschließlich."""
-    rows = conn.execute(
-        _ITEM_SQL + "WHERE (r.archived = 0 AND r.stock_ref_id IS NULL AND (? = 'active' OR r.stock_g IS NOT NULL)) "
+    """Rohstoffe im Umfang der Inventur plus alle, die schon gezählt wurden (auch außerhalb des Umfangs).
+
+    * ``stocked``: aktive mit Bestandsführung; ``active``: alle aktiven; ``interim``: aktive mit Haken
+      „Zwischeninventur“ (K03-66). Hilfs- und Betriebsstoffe und Handelsware einschließlich.
+    * Archivierte mit Bestand ≠ 0 kommen dazu (K03-70) – nicht zählbar, beim Abschluss vorgewählt „auf 0“;
+      bei der Zwischeninventur nur mit Haken.
+    """
+    return conn.execute(
+        _ITEM_SQL + "WHERE (r.stock_ref_id IS NULL AND r.archived = 0 AND (? = 'active' "
+        "OR (? = 'stocked' AND r.stock_g IS NOT NULL) OR (? = 'interim' AND r.interim_stocktake = 1))) "
+        "OR (r.stock_ref_id IS NULL AND r.archived = 1 AND r.stock_g IS NOT NULL AND r.stock_g <> 0 "
+        "AND (? <> 'interim' OR r.interim_stocktake = 1)) "
         "OR r.id IN (SELECT raw_material_id FROM stocktake_count WHERE stocktake_id = ?) ORDER BY r.number",
-        (st["scope"], st["id"])).fetchall()
-    return rows
+        (st["scope"],) * 4 + (st["id"],)).fetchall()
 
 
 def _locations_of(r) -> list[dict]:
@@ -164,9 +199,9 @@ def _location_text(locs: list[dict]) -> str:
 def _counts(conn, stocktake_id: int) -> dict[int, list[dict]]:
     out: dict[int, list[dict]] = {}
     for c in conn.execute("SELECT c.id, c.raw_material_id, c.location_id, l.name AS location_name, c.qty, "
-                          "c.book_at_count, c.source, c.device_id, c.created_at FROM stocktake_count c "
-                          "LEFT JOIN storage_location l ON l.id = c.location_id WHERE c.stocktake_id = ? "
-                          "ORDER BY c.id", (stocktake_id,)):
+                          "c.book_at_count, c.last_movement_id, c.source, c.device_id, c.created_at "
+                          "FROM stocktake_count c LEFT JOIN storage_location l ON l.id = c.location_id "
+                          "WHERE c.stocktake_id = ? ORDER BY c.id", (stocktake_id,)):
         out.setdefault(c["raw_material_id"], []).append(dict(c))
     return out
 
@@ -183,34 +218,38 @@ def _done(locs: list[dict], counts: list[dict]) -> bool:
 
 # -- Zählen (ohne PIN, blind) --------------------------------------------------------------
 
+def _view_item(r, mine: list[dict]) -> dict:
+    locs = _locations_of(r)
+    pack_g, pack_label = stock.pack_of(r)
+    return {
+        "id": r["id"], "number": r["number"], "name": r["name"], "display_name": r["display_name"],
+        "type": r["type"], "archived": bool(r["archived"]), "pack_g": pack_g, "pack_label": pack_label,
+        "unit_label": r["unit_label"], "locations": [{k: v for k, v in loc.items() if k != "sort"} for loc in locs],
+        "counts": [{k: c[k] for k in ("id", "location_id", "location_name", "qty", "source", "device_id",
+                                      "created_at")} for c in mine],
+        "counted": sum(c["qty"] for c in mine) if mine else None,
+        "counted_locations": sorted({c["location_id"] for c in mine}, key=lambda x: (x is None, x or 0)),
+        "done": _done(locs, mine)}
+
+
 def open_view(conn: sqlite3.Connection) -> dict:
-    """Zählliste der offenen Inventur – ohne Buchbestand und ohne Preise (blind zählen)."""
+    """Zählliste der offenen Inventur – ohne Buchbestand und ohne Preise (blind zählen). Archivierte (K03-70)
+    sind nicht zählbar und fehlen hier; sie erscheinen nur in der Vorschau."""
     st = _open_row(conn)
     if st is None:
         return {"stocktake": None}
     counts = _counts(conn, st["id"])
-    items = []
-    for r in _items(conn, st):
-        locs = _locations_of(r)
-        mine = counts.get(r["id"], [])
-        pack_g, pack_label = stock.pack_of(r)
-        items.append({
-            "id": r["id"], "number": r["number"], "name": r["name"], "display_name": r["display_name"],
-            "type": r["type"], "archived": bool(r["archived"]), "pack_g": pack_g, "pack_label": pack_label,
-            "unit_label": r["unit_label"], "locations": [{k: v for k, v in loc.items() if k != "sort"} for loc in locs],
-            "counts": [{k: c[k] for k in ("id", "location_id", "location_name", "qty", "source", "created_at")}
-                       for c in mine],
-            "counted": sum(c["qty"] for c in mine) if mine else None,
-            "counted_locations": sorted({c["location_id"] for c in mine}, key=lambda x: (x is None, x or 0)),
-            "done": _done(locs, mine)})
+    items = [_view_item(r, counts.get(r["id"], [])) for r in _items(conn, st) if not r["archived"]]
     used = {loc["id"] for it in items for loc in it["locations"]} | \
         {c["location_id"] for it in items for c in it["counts"] if c["location_id"] is not None}
     locations = [dict(loc, open=sum(1 for it in items if any(x["id"] == loc["id"] for x in it["locations"])
-                                    and loc["id"] not in it["counted_locations"]))
+                                    and loc["id"] not in it["counted_locations"]),
+                      total=sum(1 for it in items if any(x["id"] == loc["id"] for x in it["locations"])))
                  for loc in _all_locations(conn) if loc["id"] in used or not loc["archived"]]
     no_loc_open = sum(1 for it in items if not it["locations"] and not it["counts"])
     return {"stocktake": _head(st), "items": items, "locations": locations,
-            "without_location_open": no_loc_open, "total": len(items),
+            "without_location_open": no_loc_open,
+            "without_location_total": sum(1 for it in items if not it["locations"]), "total": len(items),
             "open": sum(1 for it in items if not it["done"])}
 
 
@@ -246,9 +285,16 @@ def _count_qty(row, payload: dict) -> int:
 
 
 def add_count(conn: sqlite3.Connection, payload: dict) -> dict:
-    """Zähleintrag (ohne PIN, K03-59). „0“ ist erlaubt (an diesem Ort liegt nichts)."""
+    """Zähleintrag (ohne PIN, K03-59). „0“ ist erlaubt (an diesem Ort liegt nichts).
+
+    Erneut zählen derselben Position (Rohstoff + Ort) von Hand (K03-67): ohne ``mode`` Rückfrage
+    (409 ``already_counted``); ``mode = "add"`` zählt dazu (z. B. zweites Regal), ``"replace"`` ersetzt die
+    bisherigen Einträge dieser Position von allen Geräten (verzählt). Ein Scan zählt immer dazu (+1 Gebinde)."""
     rm_id = _int_id(payload.get("raw_material_id"), "raw_material_id")
     source = "scan" if payload.get("source") == "scan" else "hand"
+    mode = payload.get("mode")
+    if mode not in (None, "add", "replace"):
+        raise ValidationError("Ungültige Wahl: dazuzählen oder ersetzen.", field="mode")
     device = stock._device(payload.get("device_id"), required=False)
     with transaction(conn):
         st = _require_open(conn)
@@ -259,10 +305,19 @@ def add_count(conn: sqlite3.Connection, payload: dict) -> dict:
             raise ConflictError(f"„{row['name']}“ ist archiviert – nicht zählen.", code="archived")
         loc_id = _location(conn, payload.get("location_id"))
         qty = _count_qty(row, payload)
+        here = conn.execute("SELECT id, qty FROM stocktake_count WHERE stocktake_id = ? AND raw_material_id = ? "
+                            "AND location_id IS ?", (st["id"], rm_id, loc_id)).fetchall()
+        if here and source == "hand" and mode is None:
+            raise ConflictError(f"„{row['name']}“ ist hier schon gezählt. Dazuzählen oder die bisherige Zählung "
+                                "ersetzen?", code="already_counted", entries=len(here),
+                                counted=sum(h["qty"] for h in here))
+        if here and mode == "replace":
+            conn.execute("DELETE FROM stocktake_count WHERE stocktake_id = ? AND raw_material_id = ? "
+                         "AND location_id IS ?", (st["id"], rm_id, loc_id))
         new_id = conn.execute(
-            "INSERT INTO stocktake_count (stocktake_id, raw_material_id, location_id, qty, book_at_count, source, "
-            "device_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (st["id"], rm_id, loc_id, qty, row["stock_g"], source, device)).lastrowid
+            "INSERT INTO stocktake_count (stocktake_id, raw_material_id, location_id, qty, book_at_count, "
+            "last_movement_id, source, device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (st["id"], rm_id, loc_id, qty, row["stock_g"], _last_movement_id(conn), source, device)).lastrowid
     return _count_result(conn, new_id, rm_id)
 
 
@@ -294,6 +349,7 @@ def location_done(conn: sqlite3.Connection, payload: dict) -> dict:
     with transaction(conn):
         st = _require_open(conn)
         loc_id = _location(conn, payload.get("location_id"))
+        mark = _last_movement_id(conn)
         done = 0
         for rm_id in dict.fromkeys(ids):
             row = conn.execute("SELECT id, archived, stock_g FROM raw_material WHERE id = ?", (rm_id,)).fetchone()
@@ -303,8 +359,8 @@ def location_done(conn: sqlite3.Connection, payload: dict) -> dict:
                             "AND location_id IS ?", (st["id"], rm_id, loc_id)).fetchone():
                 continue                                  # hier schon gezählt
             conn.execute("INSERT INTO stocktake_count (stocktake_id, raw_material_id, location_id, qty, book_at_count, "
-                         "source, device_id) VALUES (?, ?, ?, 0, ?, 'hand', ?)",
-                         (st["id"], rm_id, loc_id, row["stock_g"], device))
+                         "last_movement_id, source, device_id) VALUES (?, ?, ?, 0, ?, ?, 'hand', ?)",
+                         (st["id"], rm_id, loc_id, row["stock_g"], mark, device))
             done += 1
     view = open_view(conn)
     return {"zeroed": done, "open": view["open"], "total": view["total"]}
@@ -321,52 +377,127 @@ def _since(book_at_count: int | None, book_now: int | None) -> int:
     return book_now - book_at_count
 
 
-def _compute(conn, st, zero_ids: set[int]) -> list[dict]:
+def _sum_delta(conn, rm_id: int, where: str, params: tuple) -> int:
+    return conn.execute("SELECT coalesce(sum(delta_g), 0) FROM stock_movement WHERE raw_material_id = ? AND " + where,
+                        (rm_id, *params)).fetchone()[0]
+
+
+def _at_cutoff_counted(conn, rm_id: int, counted: int, ref: dict, cutoff: str) -> int:
+    """Bestand am Stichtag aus der Zählung (K03-64, docs/inventur.md 7). ``ref`` = letzter Zähleintrag."""
+    before = ref["created_at"] < cutoff
+    mark = ref.get("last_movement_id")
+    if mark is not None:                                # eindeutig über die Buchungsnummer
+        if before:
+            return counted + _sum_delta(conn, rm_id, "id > ? AND created_at < ?", (mark, cutoff))
+        return counted - _sum_delta(conn, rm_id, "id <= ? AND created_at >= ?", (mark, cutoff))
+    # Einträge aus 0.10.35 bis 0.10.51 ohne Buchungsnummer: über die Zeit (Sekunde der Zählung zählt „vorher“)
+    if before:
+        return counted + _sum_delta(conn, rm_id, "created_at > ? AND created_at < ?", (ref["created_at"], cutoff))
+    return counted - _sum_delta(conn, rm_id, "created_at <= ? AND created_at >= ?", (ref["created_at"], cutoff))
+
+
+def _at_cutoff_book(conn, rm_id: int, book_now: int | None, cutoff: str) -> int | None:
+    """Buchbestand am Stichtag (ungezählt „unverändert“): heute − Bewegungen seit 24:00 (vor dem Stichtag: heute)."""
+    if book_now is None:
+        return None
+    return book_now - _sum_delta(conn, rm_id, "created_at >= ?", (cutoff,))
+
+
+def _big_diff(diff: int | None, book: int | None, pack_g: int | None, aid: bool) -> bool:
+    """Hervorhebung ab ±10 % des Buchbestands oder ±1 Gebinde (K03-69); nur Anzeige, keine Sperre."""
+    if not diff:
+        return False
+    if not book or abs(diff) * 100 >= BIG_DIFF_PERCENT * abs(book):
+        return True
+    one = AID_UNIT if aid else pack_g
+    return bool(one) and abs(diff) >= one
+
+
+def _hints(r, locs: list[dict], mine: list[dict], book_now) -> list[str]:
+    """Hinweise der Vorschau (docs/inventur.md 6)."""
+    out = []
+    own = {loc["id"] for loc in locs}
+    if any(c["location_id"] is not None and c["location_id"] not in own for c in mine):
+        out.append("an fremdem Ort gezählt")
+    per_place: dict = {}
+    for c in mine:
+        per_place.setdefault(c["location_id"], set()).add(c["device_id"] or "?")
+    if any(len(devs) > 1 for devs in per_place.values()):
+        out.append("zwei Geräte am selben Ort")
+    if mine and not _done(locs, mine):
+        out.append("nicht an allen Orten gezählt")
+    if mine and book_now is None:
+        out.append("ohne Bestandsführung")
+    if r["archived"]:
+        out.append("archiviert")
+    return out
+
+
+def _compute(conn, st, zero_ids: set[int], keep_ids: set[int] = frozenset(),
+             no_start_ids: set[int] = frozenset()) -> list[dict]:
+    """Vorschau je Rohstoff. Wahl beim Abschluss (docs/inventur.md 6):
+    ungezählt „unverändert“ (Vorgabe) oder „auf 0“ (``zero_ids``, K03-57); archivierte mit Bestand
+    „auf 0“ (Vorgabe) oder „unverändert“ (``keep_ids``, K03-70); gezählt ohne Bestandsführung „Bestand ab jetzt
+    führen“ (Vorgabe) oder nicht (``no_start_ids``, K03-68)."""
     counts = _counts(conn, st["id"])
+    cutoff = cutoff_utc(st["stichtag"])
     lines = []
     for r in _items(conn, st):
         locs = _locations_of(r)
         mine = counts.get(r["id"], [])
         pack_g, pack_label = stock.pack_of(r)
+        aid = r["type"] in ("aid", "goods")
         book_now = r["stock_g"]
         if mine:
             counted = sum(c["qty"] for c in mine)
             since = _since(mine[-1]["book_at_count"], book_now)
-            action, after, value_qty = "set", counted + since, counted
+            at_cutoff = _at_cutoff_counted(conn, r["id"], counted, mine[-1], cutoff)
+            if book_now is None and r["id"] in no_start_ids:
+                action, after = "counted_only", None
+            else:
+                action, after = ("start" if book_now is None else "set"), counted + since
         else:
             counted, since = None, 0
-            if r["id"] in zero_ids:
-                action, after, value_qty = "zero", 0, 0
+            zero = (r["id"] not in keep_ids) if r["archived"] else (r["id"] in zero_ids)
+            if zero:
+                action, after, at_cutoff = "zero", 0, 0
             else:
                 action, after = "unchanged", book_now
-                value_qty = None if book_now is None else max(book_now, 0)
+                at_cutoff = _at_cutoff_book(conn, r["id"], book_now, cutoff)
+        value_qty = None if at_cutoff is None else max(at_cutoff, 0)
         price = r["price_cents_per_kg"]
         value = value_cents(value_qty, price)
+        diff = None if after is None or book_now is None else after - book_now
         lines.append({
             "raw_material_id": r["id"], "number": r["number"], "name": r["name"], "type": r["type"],
-            "is_deposit": bool(r["is_deposit"]),
+            "is_deposit": bool(r["is_deposit"]), "archived": bool(r["archived"]),
             "pack_g": pack_g, "pack_label": pack_label, "unit_label": r["unit_label"],
             "locations": _location_text(locs), "counted": counted, "done": _done(locs, mine),
-            "count_entries": len(mine), "action": action, "book_before": book_now, "since_count": since,
-            "stock_after": after,
-            "diff": None if after is None or book_now is None else after - book_now,
+            "count_entries": len(mine), "action": action, "action_text": ACTION_TEXT[action],
+            "book_before": book_now, "since_count": since, "stock_after": after, "stock_at_cutoff": at_cutoff,
+            "diff": diff, "big_diff": counted is not None and _big_diff(diff, book_now, pack_g, aid),
             "value_qty": value_qty, "price_cents": price, "value_cents": value,
-            "missing_price": price is None and bool(value_qty)})
+            "missing_price": price is None and bool(value_qty), "hints": _hints(r, locs, mine, book_now)})
     return lines
 
 
 def _totals(lines: list[dict]) -> dict:
     out = {"materials_cents": 0, "aids_cents": 0, "goods_cents": 0, "deposit_cents": 0, "missing_price_count": 0,
-           "counted": 0, "uncounted": 0, "incomplete": 0}
+           "counted": 0, "uncounted": 0, "incomplete": 0, "big_diff": 0, "archived": 0, "without_tracking": 0}
     for ln in lines:
         key = _section(ln)
         out[key] += ln["value_cents"] or 0
         out["missing_price_count"] += 1 if ln["missing_price"] else 0
+        out["big_diff"] += 1 if ln.get("big_diff") else 0
         if ln["counted"] is None:
-            out["uncounted"] += 1
+            if ln.get("archived"):
+                out["archived"] += 1
+            else:
+                out["uncounted"] += 1
         else:
             out["counted"] += 1
             out["incomplete"] += 0 if ln["done"] else 1
+            out["without_tracking"] += 1 if ln["action"] in ("start", "counted_only") else 0
     out["total_cents"] = out["materials_cents"] + out["aids_cents"] + out["goods_cents"] + out["deposit_cents"]
     return out
 
@@ -387,57 +518,92 @@ def _sort_key(ln) -> tuple:
     return (_ORDER[_section(ln)], ln["number"])
 
 
-def _zero_ids(value) -> set[int]:
+def _id_set(value, field: str, text: str) -> set[int]:
     if value is None:
         return set()
     if not isinstance(value, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in value):
-        raise ValidationError("Ungültige Auswahl „auf 0“.", field="zero_ids")
+        raise ValidationError(f"Ungültige Auswahl „{text}“.", field=field)
     return set(value)
 
 
+def _zero_ids(value) -> set[int]:
+    return _id_set(value, "zero_ids", "auf 0")
+
+
+def _choices(payload_or_args: dict) -> tuple[set[int], set[int], set[int]]:
+    return (_zero_ids(payload_or_args.get("zero_ids")),
+            _id_set(payload_or_args.get("keep_ids"), "keep_ids", "unverändert lassen"),
+            _id_set(payload_or_args.get("no_start_ids"), "no_start_ids", "ohne Bestandsführung"))
+
+
 def _stored_lines(conn, stocktake_id: int) -> list[dict]:
-    rows = conn.execute("SELECT * FROM stocktake_line WHERE stocktake_id = ? ORDER BY number",
-                        (stocktake_id,)).fetchall()
+    rows = conn.execute("SELECT l.*, r.archived FROM stocktake_line l JOIN raw_material r ON r.id = l.raw_material_id "
+                        "WHERE l.stocktake_id = ? ORDER BY l.number", (stocktake_id,)).fetchall()
     out = []
     for r in rows:
         d = dict(r)
         d["is_deposit"] = bool(r["is_deposit"])
+        d["archived"] = bool(r["archived"])
         d["diff"] = None if r["stock_after"] is None or r["book_before"] is None else r["stock_after"] - r["book_before"]
+        d["big_diff"] = r["counted"] is not None and _big_diff(d["diff"], r["book_before"], r["pack_g"],
+                                                               r["type"] in ("aid", "goods"))
         d["missing_price"] = r["price_cents"] is None and bool(r["value_qty"])
         d["done"] = r["counted"] is not None
+        d["action_text"] = ACTION_TEXT[r["action"]]
+        d["hints"] = []
         out.append(d)
     out.sort(key=_sort_key)
     return out
 
 
-def detail(conn: sqlite3.Connection, stocktake_id: int, zero_ids=None) -> dict:
+def detail(conn: sqlite3.Connection, stocktake_id: int, zero_ids=None, keep_ids=None, no_start_ids=None) -> dict:
     """Vorschau (offen) bzw. festgeschriebenes Ergebnis (abgeschlossen); mit PIN – zeigt Buchbestand und Wert."""
     st = _stocktake(conn, stocktake_id)
     if st["status"] == "closed":
         lines = _stored_lines(conn, stocktake_id)
     elif st["status"] == "open":
-        lines = _compute(conn, st, _zero_ids(zero_ids))
+        lines = _compute(conn, st, *_choices({"zero_ids": zero_ids, "keep_ids": keep_ids,
+                                              "no_start_ids": no_start_ids}))
         lines.sort(key=_sort_key)
     else:
         lines = []
-    return {"stocktake": _head(st), "lines": lines, "totals": _totals(lines)}
+    return {"stocktake": _head(st), "cutoff_utc": cutoff_utc(st["stichtag"]), "lines": lines,
+            "totals": _totals(lines)}
+
+
+def _backup(conn) -> str | None:
+    """Sicherungskopie vor dem Abschluss wie vor Migrationen (docs/inventur.md 6); die letzten 5 bleiben."""
+    from ..db.migrate import backup_database, prune_backups
+
+    db_file = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
+    if not db_file:
+        return None                                   # Datenbank im Arbeitsspeicher (Tests)
+    folder = Path(db_file).parent / "backups"
+    target = backup_database(conn, folder, BACKUP_PREFIX.rstrip("_"))
+    prune_backups(folder, keep=BACKUP_KEEP, prefix=BACKUP_PREFIX)
+    return str(target)
 
 
 def close(conn: sqlite3.Connection, stocktake_id: int, payload: dict) -> dict:
     """Abschluss (PIN): je Rohstoff eine Inventur-Buchung „Inventur <Stichtag>“ in einer Transaktion;
-    ungezählte bleiben unverändert oder gehen einzeln auf 0 (K03-57); Preis und Wert werden gespeichert (K03-58)."""
+    ungezählte bleiben unverändert oder gehen einzeln auf 0 (K03-57); Preis, Wert und Bestand am Stichtag werden
+    gespeichert (K03-58, K03-64). Vorher eine Sicherungskopie der Datenbank."""
     if payload.get("confirm") is not True:
         raise ValidationError("Bitte den Abschluss bestätigen.", field="confirm", code="confirm_required")
-    zero_ids = _zero_ids(payload.get("zero_ids"))
+    choices = _choices(payload)
+    st = _stocktake(conn, stocktake_id)
+    if st["status"] != "open":
+        raise ConflictError("Die Inventur ist nicht offen.", code="not_open")
+    backup = _backup(conn)
     with transaction(conn):
         st = _stocktake(conn, stocktake_id)
         if st["status"] != "open":
             raise ConflictError("Die Inventur ist nicht offen.", code="not_open")
-        lines = _compute(conn, st, zero_ids)
+        lines = _compute(conn, st, *choices)
         note = f"Inventur {date_text(st['stichtag'])}"
         for ln in lines:
             movement_id = None
-            book = ln["action"] == "set" or (ln["action"] == "zero" and ln["book_before"] != 0)
+            book = ln["action"] in ("set", "start") or (ln["action"] == "zero" and ln["book_before"] != 0)
             if book:
                 text = note
                 if ln["type"] == "goods" and (ln["diff"] or 0) < 0:
@@ -447,17 +613,18 @@ def close(conn: sqlite3.Connection, stocktake_id: int, payload: dict) -> dict:
             conn.execute(
                 "INSERT INTO stocktake_line (stocktake_id, raw_material_id, counted, action, book_before, stock_after, "
                 "since_count, value_qty, price_cents, value_cents, stock_movement_id, number, name, type, pack_g, "
-                "pack_label, locations, is_deposit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "pack_label, locations, is_deposit, stock_at_cutoff) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (stocktake_id, ln["raw_material_id"], ln["counted"], ln["action"], ln["book_before"],
                  ln["stock_after"], ln["since_count"], ln["value_qty"], ln["price_cents"], ln["value_cents"],
                  movement_id, ln["number"], ln["name"], ln["type"], ln["pack_g"],
                  ln["unit_label"] if ln["type"] in ("aid", "goods") else ln["pack_label"], ln["locations"] or None,
-                 1 if ln["is_deposit"] else 0))
+                 1 if ln["is_deposit"] else 0, ln["stock_at_cutoff"]))
         totals = _totals(lines)
         conn.execute("UPDATE stocktake SET status = 'closed', closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), "
                      "total_value_cents = ?, missing_price_count = ? WHERE id = ?",
                      (totals["total_cents"], totals["missing_price_count"], stocktake_id))
-    return detail(conn, stocktake_id)
+    return dict(detail(conn, stocktake_id), backup_file=backup)
 
 
 # -- Zählliste zum Drucken (blind) ---------------------------------------------------------------
@@ -479,7 +646,8 @@ def countlist(conn: sqlite3.Connection, stocktake_id: int) -> dict:
             pack = f"{pack_label} = {stock.kg_text(pack_g)} kg"
         else:
             pack = "kg"
-        entry = {"number": r["number"], "name": r["name"], "pack": pack, "aid": r["type"] in ("aid", "goods")}
+        entry = {"number": r["number"], "name": r["name"], "pack": pack, "aid": r["type"] in ("aid", "goods"),
+                 "has_pack": bool(pack_g) and r["type"] not in ("aid", "goods")}
         locs = _locations_of(r)
         if not locs:
             groups.setdefault((1, 0, NO_LOCATION), []).append(dict(entry, label=None))
@@ -490,15 +658,71 @@ def countlist(conn: sqlite3.Connection, stocktake_id: int) -> dict:
     return {"stocktake": _head(st), "groups": out}
 
 
-# -- Export .xlsx (Abschnitt 5.6) -----------------------------------------------------------------
+def countlist_xlsx(conn: sqlite3.Connection, stocktake_id: int) -> tuple[bytes, str]:
+    """Zählliste als .xlsx (K03-65): je Lagerort ein Abschnitt mit Seitenumbruch; Spalten Nr., Name, Gebinde,
+    Beschriftung am Ort, leer „volle Gebinde“ und „Rest kg“ (bei Hilfs- und Betriebsstoffen/Handelsware „Anzahl“)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Border, Font, PatternFill, Side
+    from openpyxl.worksheet.pagebreak import Break
 
-def _qty_cell(ln) -> tuple[float | None, str]:
-    qty = ln["value_qty"] if ln["counted"] is None else ln["counted"]
-    if qty is None:
-        return None, ""
+    data = countlist(conn, stocktake_id)
+    st = data["stocktake"]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Zählliste"
+    bold = Font(bold=True)
+    grey = PatternFill("solid", fgColor="EEEEEE")
+    thin = Side(style="thin", color="999999")
+    box = Border(left=thin, right=thin, top=thin, bottom=thin)
+    ws.oddHeader.center.text = f"Zählliste {st['name']} – Stichtag {st['stichtag_text']}"
+    ws.oddFooter.right.text = "Seite &P von &N"
+    first = True
+    for group in data["groups"]:
+        if not first:
+            ws.row_breaks.append(Break(id=ws.max_row))
+        first = False
+        ws.append([f"{st['name']} – Stichtag {st['stichtag_text']}"])
+        ws.cell(row=ws.max_row, column=1).font = Font(size=9, italic=True)
+        ws.append([group["location"]])
+        ws.cell(row=ws.max_row, column=1).font = Font(bold=True, size=14)
+        ws.append(["Nr.", "Name", "Gebinde", "Am Ort", "volle Gebinde / Anzahl", "Rest kg"])
+        for c in ws[ws.max_row]:
+            c.font = bold
+            c.fill = grey
+            c.border = box
+        for it in group["items"]:
+            ws.append([it["number"], it["name"], it["pack"], it["label"] or "", "", "–" if it["aid"] else ""])
+            r = ws.max_row
+            for col in range(1, 7):
+                ws.cell(row=r, column=col).border = box
+            ws.row_dimensions[r].height = 22
+        ws.append([])
+    if not data["groups"]:
+        ws.append(["Keine Positionen im Umfang dieser Inventur."])
+    for col, width in zip("ABCDEF", (7, 38, 20, 14, 20, 12)):
+        ws.column_dimensions[col].width = width
+    ws.page_setup.orientation = "portrait"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_options.gridLines = False
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue(), f"Zaehlliste_{st['stichtag']}_{_safe(st['name'])}.xlsx"
+
+
+# -- Export .xlsx (docs/inventur.md 8) --------------------------------------------------------------
+
+def _unit(ln) -> str:
     if ln["type"] in ("aid", "goods"):
-        return qty / AID_UNIT, ln["pack_label"] or ("Stück" if ln["type"] == "goods" else "VE")
-    return qty / 1000, "kg"
+        return ln["pack_label"] or ("Stück" if ln["type"] == "goods" else "VE")
+    return "kg"
+
+
+def _num(ln, qty: int | None) -> float | None:
+    if qty is None:
+        return None
+    return qty / AID_UNIT if ln["type"] in ("aid", "goods") else qty / 1000
 
 
 def _pack_cell(ln) -> str:
@@ -517,11 +741,16 @@ def _local(utc_text: str | None) -> str:
     """Zeitstempel (UTC wie gespeichert) → Ortszeit „TT.MM.JJJJ HH:MM“ (Zeitzone vom Add-on, logsetup)."""
     if not utc_text:
         return ""
-    when = datetime.strptime(utc_text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone()
+    when = datetime.strptime(utc_text, _UTC).replace(tzinfo=timezone.utc).astimezone()
     return when.strftime("%d.%m.%Y %H:%M")
 
 
+def _safe(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_") or "Inventur"
+
+
 def export_xlsx(conn: sqlite3.Connection, stocktake_id: int) -> tuple[bytes, str]:
+    """Blätter „Inventur“ (Menge und Wert am Stichtag), „Differenzen“, „Zählungen“ und „ohne Preis“."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
 
@@ -534,45 +763,51 @@ def export_xlsx(conn: sqlite3.Connection, stocktake_id: int) -> tuple[bytes, str
     bold = Font(bold=True)
     grey = PatternFill("solid", fgColor="EEEEEE")
     yellow = PatternFill("solid", fgColor="FFF3CD")
+    orange = PatternFill("solid", fgColor="FFE0B2")
+
+    def header(ws, cols):
+        ws.append(cols)
+        for c in ws[ws.max_row]:
+            c.font = bold
+            c.fill = grey
+
     wb = Workbook()
     ws = wb.active
     ws.title = "Inventur"
     ws.append([st["name"]])
     ws["A1"].font = Font(bold=True, size=14)
     ws.append(["Stichtag", date_text(st["stichtag"]), "", "Abgeschlossen", _local(st["closed_at"])])
-    ws.append([])
-    head = ["Nr.", "Name", "Menge", "Einheit", "Gebinde", "Preis €", "je", "Wert €", "Hinweis"]
-    ws.append(head)
-    for c in ws[ws.max_row]:
-        c.font = bold
-        c.fill = grey
+    ws.append(["Umfang", SCOPES[st["scope"]], "", "Menge und Wert", "zum Stichtag 24:00"])
+    head = ["Nr.", "Name", "Lagerort(e)", "Menge am Stichtag", "Einheit", "Gebinde (gezählt)", "Preis €", "je",
+            "Wert €", "Hinweis"]
+    header(ws, head)
 
     def section(title: str, rows: list[dict], subtotal: int, label: str) -> None:
         ws.append([title])
         ws.cell(row=ws.max_row, column=1).font = bold
         for ln in rows:
-            qty, unit = _qty_cell(ln)
             hint = []
             if ln["counted"] is None:
-                hint.append("nicht gezählt – auf 0" if ln["action"] == "zero" else "nicht gezählt – Buchbestand")
+                hint.append(ACTION_TEXT[ln["action"]])
+            elif ln["action"] == "counted_only":
+                hint.append("ohne Bestandsführung")
             if ln["missing_price"]:
                 hint.append("ohne Preis")
-            ws.append([ln["number"], ln["name"], qty, unit, _pack_cell(ln),
-                       None if ln["price_cents"] is None else ln["price_cents"] / 100,
-                       (ln["pack_label"] or "VE") if ln["type"] in ("aid", "goods") else "kg",
-                       None if ln["value_cents"] is None else ln["value_cents"] / 100, ", ".join(hint)])
+            ws.append([ln["number"], ln["name"], ln["locations"] or "", _num(ln, ln["value_qty"]), _unit(ln),
+                       _pack_cell(ln), None if ln["price_cents"] is None else ln["price_cents"] / 100,
+                       _unit(ln), None if ln["value_cents"] is None else ln["value_cents"] / 100, ", ".join(hint)])
             r = ws.max_row
-            ws.cell(row=r, column=3).number_format = "#,##0.###" if ln["type"] in ("aid", "goods") else "#,##0.000"
-            ws.cell(row=r, column=6).number_format = euro
-            ws.cell(row=r, column=8).number_format = euro
+            ws.cell(row=r, column=4).number_format = "#,##0.###" if ln["type"] in ("aid", "goods") else "#,##0.000"
+            ws.cell(row=r, column=7).number_format = euro
+            ws.cell(row=r, column=9).number_format = euro
             if ln["missing_price"]:
                 for col in range(1, len(head) + 1):
                     ws.cell(row=r, column=col).fill = yellow
-        ws.append(["", label, None, None, None, None, None, subtotal / 100])
+        ws.append(["", label, None, None, None, None, None, None, subtotal / 100])
         r = ws.max_row
         ws.cell(row=r, column=2).font = bold
-        ws.cell(row=r, column=8).font = bold
-        ws.cell(row=r, column=8).number_format = euro
+        ws.cell(row=r, column=9).font = bold
+        ws.cell(row=r, column=9).number_format = euro
         ws.append([])
 
     for key, title in SECTIONS:
@@ -582,33 +817,68 @@ def export_xlsx(conn: sqlite3.Connection, stocktake_id: int) -> tuple[bytes, str
     missing = totals["missing_price_count"]
     ws.append(["", "Gesamtsumme" + (f" (ohne {missing} Position{'en' if missing != 1 else ''} ohne Preis, "
                                     "siehe Blatt „ohne Preis“)" if missing else ""),
-               None, None, None, None, None, totals["total_cents"] / 100])
+               None, None, None, None, None, None, totals["total_cents"] / 100])
     r = ws.max_row
-    for col in (2, 8):
+    for col in (2, 9):
         ws.cell(row=r, column=col).font = Font(bold=True, size=12)
-    ws.cell(row=r, column=8).number_format = euro
-    for col, width in zip("ABCDEFGHI", (7, 36, 11, 9, 18, 10, 8, 13, 30)):
+    ws.cell(row=r, column=9).number_format = euro
+    for col, width in zip("ABCDEFGHIJ", (7, 36, 20, 12, 9, 18, 10, 8, 13, 34)):
         ws.column_dimensions[col].width = width
     ws.freeze_panes = "A5"
+
+    # Differenzen: Buchbestand beim Abschluss, gezählt, neuer Bestand, Differenz Menge und € (Preis beim Abschluss)
+    wd = wb.create_sheet("Differenzen")
+    header(wd, ["Nr.", "Name", "Einheit", "Buchbestand", "gezählt", "seit Zählung", "neuer Bestand", "Differenz",
+                "Differenz €", "auffällig", "Ergebnis"])
+    for ln in lines:
+        if ln["counted"] is None and ln["action"] != "zero":
+            continue
+        diff_eur = None
+        if ln["diff"] is not None and ln["price_cents"] is not None:
+            diff_eur = (value_cents(abs(ln["diff"]), ln["price_cents"]) or 0) / 100 * (1 if ln["diff"] >= 0 else -1)
+        wd.append([ln["number"], ln["name"], _unit(ln), _num(ln, ln["book_before"]), _num(ln, ln["counted"]),
+                   _num(ln, ln["since_count"]) if ln["counted"] is not None else None, _num(ln, ln["stock_after"]),
+                   _num(ln, ln["diff"]), diff_eur, "ja" if ln["big_diff"] else "", ACTION_TEXT[ln["action"]]])
+        r = wd.max_row
+        for col in (4, 5, 6, 7, 8):
+            wd.cell(row=r, column=col).number_format = "#,##0.###"
+        wd.cell(row=r, column=9).number_format = euro
+        if ln["big_diff"]:
+            for col in range(1, 12):
+                wd.cell(row=r, column=col).fill = orange
+    for col, width in zip("ABCDEFGHIJK", (7, 36, 8, 12, 12, 12, 13, 12, 12, 9, 30)):
+        wd.column_dimensions[col].width = width
+    wd.freeze_panes = "A2"
+
+    # Zählungen: jeder Zähleintrag mit Ort, Menge, Art, Gerät und Zeit
+    wz = wb.create_sheet("Zählungen")
+    header(wz, ["Nr.", "Name", "Lagerort", "Menge", "Einheit", "Art", "Gerät", "Zeit"])
+    by_id = {ln["raw_material_id"]: ln for ln in lines}
+    for c in conn.execute("SELECT c.raw_material_id, c.qty, c.source, c.device_id, c.created_at, l.name AS loc "
+                          "FROM stocktake_count c LEFT JOIN storage_location l ON l.id = c.location_id "
+                          "WHERE c.stocktake_id = ? ORDER BY c.id", (stocktake_id,)):
+        ln = by_id.get(c["raw_material_id"])
+        if ln is None:
+            continue
+        wz.append([ln["number"], ln["name"], c["loc"] or NO_LOCATION, _num(ln, c["qty"]), _unit(ln),
+                   "Scan" if c["source"] == "scan" else "von Hand", c["device_id"] or "", _local(c["created_at"])])
+        wz.cell(row=wz.max_row, column=4).number_format = "#,##0.###"
+    for col, width in zip("ABCDEFGH", (7, 36, 18, 11, 9, 10, 14, 17)):
+        wz.column_dimensions[col].width = width
+    wz.freeze_panes = "A2"
 
     ws2 = wb.create_sheet("ohne Preis")
     ws2.append(["Positionen ohne Preis – Wert fehlt in der Summe"])
     ws2["A1"].font = bold
-    ws2.append(["Nr.", "Name", "Art", "Menge", "Einheit"])
-    for c in ws2[2]:
-        c.font = bold
-        c.fill = grey
+    header(ws2, ["Nr.", "Name", "Art", "Menge am Stichtag", "Einheit"])
     for ln in lines:
         if ln["missing_price"]:
-            qty, unit = _qty_cell(ln)
             ws2.append([ln["number"], ln["name"], {"aid": "Hilfs- und Betriebsstoff", "goods": "Pfand" if ln["is_deposit"]
-                        else "Handelsware"}.get(ln["type"], "Rohstoff"),
-                        qty, unit])
+                        else "Handelsware"}.get(ln["type"], "Rohstoff"), _num(ln, ln["value_qty"]), _unit(ln)])
     if not missing:
         ws2.append(["", "Alle gezählten Positionen haben einen Preis."])
-    for col, width in zip("ABCDE", (7, 36, 24, 11, 9)):
+    for col, width in zip("ABCDE", (7, 36, 24, 16, 9)):
         ws2.column_dimensions[col].width = width
     buf = io.BytesIO()
     wb.save(buf)
-    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", st["name"]).strip("_") or "Inventur"
-    return buf.getvalue(), f"Inventur_{st['stichtag']}_{safe}.xlsx"
+    return buf.getvalue(), f"Inventur_{st['stichtag']}_{_safe(st['name'])}.xlsx"

@@ -33,7 +33,7 @@ _SELECT = ("SELECT * FROM (SELECT r.id, r.number, r.name, r.display_name, r.type
            "r.price_cents_per_kg, r.price_changed_at, r.stock_g, r.stock_alert_g, r.datenlink_id, "
            "r.delivery_pack_g, r.delivery_pack_label, r.location1_id, r.location1_label, r.location2_id, "
            "r.location2_label, l1.name AS location1_name, l2.name AS location2_name, "
-           "r.is_deposit, r.register_no, r.stock_ref_id, r.piece_g, ref.number AS stock_ref_number, "
+           "r.is_deposit, r.register_no, r.stock_ref_id, r.piece_g, r.interim_stocktake, ref.number AS stock_ref_number, "
            "ref.name AS stock_ref_name, (SELECT a.name FROM sales_article a WHERE a.register_no = r.register_no) "
            "AS register_name, "
            "(SELECT count(*) FROM raw_material_barcode c WHERE c.raw_material_id = r.id) AS barcode_count, "
@@ -85,6 +85,8 @@ def _to_dict(row: sqlite3.Row) -> dict:
         "stock_g": row["stock_g"],
         "stock_alert_g": row["stock_alert_g"],
         "stock_status": stock_mod.status(row["stock_g"], row["stock_alert_g"]),
+        # Haken „Zwischeninventur“ (K03-66, docs/inventur.md 3)
+        "interim_stocktake": bool(row["interim_stocktake"]),
         # Modul 04: Herkunft own/datenlink, Pass-Zuordnung, aktive Bezugsquelle (Preis = deren Preis, M04-14)
         "datenlink_id": row["datenlink_id"],
         # Handelsware (H1, docs/handelsware.md 3): Pfand, Kassennummer, Verweis auf den bestandsführenden Rohstoff
@@ -214,7 +216,7 @@ def list_raw_materials(conn: sqlite3.Connection, search: str | None = None,
                        below_alert: bool = False, *, status: str | None = None, type_: str | None = None,
                        stock: str | None = None, no_price: bool = False, unused: bool = False,
                        dealer_id: int | None = None, no_source: bool = False,
-                       ids: list[int] | None = None) -> list[dict]:
+                       ids: list[int] | None = None, interim: bool = False) -> list[dict]:
     """Liste nach Nummer sortiert. Die Suche findet Teile von Nummer, Name und Kurzname
     ohne Rücksicht auf Groß-/Kleinschreibung.
 
@@ -273,6 +275,8 @@ def list_raw_materials(conn: sqlite3.Connection, search: str | None = None,
         params.append(dealer_id)
     if no_source:
         where.append("id NOT IN (SELECT raw_material_id FROM raw_material_source)")
+    if interim:                              # Haken „Zwischeninventur“ (K03-66)
+        where.append("interim_stocktake = 1")
     if ids is not None:
         if not ids:
             return []
@@ -390,6 +394,15 @@ def _price(data: dict, warnings: list | None) -> tuple[bool, int | None]:
     return True, cents
 
 
+def _interim(data: dict) -> tuple[bool, int | None]:
+    """Haken „Zwischeninventur“ (K03-66): fehlt = unverändert, sonst ja/nein."""
+    if "interim_stocktake" not in data:
+        return False, None
+    if not isinstance(data["interim_stocktake"], bool):
+        raise ValidationError("Zwischeninventur: ja oder nein.", field="interim_stocktake")
+    return True, 1 if data["interim_stocktake"] else 0
+
+
 def _alert(data: dict) -> tuple[bool, int | None]:
     """Meldewert aus der Eingabe (``stock_alert_kg``, VC03-b): (angegeben?, Gramm); leer = keiner."""
     if "stock_alert_kg" not in data:
@@ -467,6 +480,9 @@ def create_in_tx(conn: sqlite3.Connection, data: dict, source: str = "admin",
     if goods:
         conn.execute("UPDATE raw_material SET " + ", ".join(f"{c} = ?" for c in goods) + " WHERE id = ?",
                      (*goods.values(), new_id))
+    interim_given, interim = _interim(data)
+    if interim_given and interim:
+        conn.execute("UPDATE raw_material SET interim_stocktake = 1 WHERE id = ?", (new_id,))
     _log(conn, "create", new_id, None, _snapshot(_fetch(conn, new_id)), source)
     return new_id
 
@@ -501,6 +517,9 @@ def update_in_tx(conn: sqlite3.Connection, raw_material_id: int, data: dict,
     if alert_given and alert != row["stock_alert_g"]:
         changes["stock_alert_g"] = alert
     changes.update(_locations(conn, data, row))
+    interim_given, interim = _interim(data)
+    if interim_given and interim != row["interim_stocktake"]:
+        changes["interim_stocktake"] = interim
     new_type = changes.get("type", row["type"])
     for c, v in _goods_fields(conn, data, new_type, row).items():
         if v != row[c]:
