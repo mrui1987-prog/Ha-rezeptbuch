@@ -342,7 +342,13 @@
     showLast("", null, ["Bereit – Code in den Rahmen halten."]);
     $("count").classList.toggle("hidden", m.id !== "count");
     $("count-foot").classList.toggle("hidden", m.id !== "count");
-    if (m.id === "count") { $("mode-label").textContent = "Inventur: " + S.st.stocktake.name; await chooseLocation(); }
+    if (m.id === "count") {
+      $("mode-label").textContent = "Inventur: " + S.st.stocktake.name;
+      // aus der Seite Inventur („Mit Kamera zählen“): Ort ist schon gewählt (?ort=<id> bzw. ?ort=ohne)
+      const ort = new URLSearchParams(location.search).get("ort");
+      const preset = ort === "ohne" ? null : (ort && (S.st.locations || []).some((l) => String(l.id) === ort) ? Number(ort) : undefined);
+      if (preset !== undefined) setLocation(preset); else await chooseLocation();
+    }
     start();
   }
   $("b-modes").addEventListener("click", () => {
@@ -635,12 +641,25 @@
     const body = aid || it.pack_g ? { packs: parseInt(packs.el.value || "0", 10), rest_kg: aid ? "" : rest.el.value.trim() }
       : { amount_kg: rest.el.value.trim() };
     try {
-      const res = await postCount(it, Object.assign(body, { source: "hand" }));
+      let res;
+      try { res = await postCount(it, Object.assign({}, body, { source: "hand" })); }
+      catch (err) {
+        if (err.code !== "already_counted") throw err;
+        // K03-67: hier schon gezählt → zweites Regal (dazuzählen) oder verzählt (ersetzen, auch Einträge anderer Geräte)
+        const mode = await askAddReplace(it, err.data && err.data.counted);
+        if (!mode) return;
+        res = await postCount(it, Object.assign({}, body, { source: "hand", mode: mode }));
+      }
       const added = res.item.counts[res.item.counts.length - 1];
       showLast("ok", it.name, ["eingetragen " + cntText(it, added ? added.qty : 0) + " (" + locName(S.loc) + ")", "gesamt " + cntText(res.item, res.item.counted)]);
       S.undo.push({ count: res.count_id, at: Date.now(), text: "Eintrag " + it.name, m: it });
       paintUndo();
     } catch (err) { await RB.dialog({ title: it.name, text: err.message }); }
+  }
+  async function askAddReplace(it, counted) {
+    return RB.dialog({ title: it.name, text: "Hier (" + locName(S.loc) + ") ist schon gezählt: " + cntText(it, counted)
+      + ". Dazuzählen (z. B. zweites Regal) oder die bisherige Zählung ersetzen (verzählt – gilt auch für Einträge anderer Geräte)?",
+      buttons: [{ label: "Abbrechen", value: null }, { label: "Ersetzen", value: "replace" }, { label: "Dazuzählen", value: "add", kind: "primary" }] });
   }
   async function showEntries(it) {
     const box = RB.el("div", null, "entries");

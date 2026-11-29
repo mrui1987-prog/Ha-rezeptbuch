@@ -265,3 +265,15 @@ def test_upgrade_from_0016_keeps_closed_stocktake(tmp_path):
     assert "'interim'" in conn.execute("SELECT sql FROM sqlite_master WHERE name = 'stocktake'").fetchone()[0]
     assert conn.execute("SELECT interim_stocktake FROM raw_material").fetchone()[0] == 0
     conn.close()
+
+
+def test_bulk_interim_flag(conn):
+    from app.raw_materials import bulk
+    a = create_raw_material(conn, {"name": "Haselnüsse", "tolerance": 20})["id"]
+    b = create_raw_material(conn, {"name": "Mandeln", "tolerance": 20, "interim_stocktake": True})["id"]
+    pv = bulk.run(conn, {"action": "interim", "ids": [a, b], "value": {"on": True}, "preview": True})
+    assert [r["status"] for r in pv["items"]] == ["changed", "unchanged"]
+    bulk.run(conn, {"action": "interim", "ids": [a, b], "value": {"on": True}, "confirm": True})
+    assert {x["id"] for x in list_raw_materials(conn, interim=True)} == {a, b}
+    with pytest.raises(Exception):
+        bulk.run(conn, {"action": "interim", "ids": [a], "value": {}, "preview": True})

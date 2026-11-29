@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventur zählen – HA-Rezeptbuch</title>
+<link rel="stylesheet" href="ui/common.css">
+<style>
+  /* Seite „Inventur zählen“ (docs/inventur.md 5, K03-71): ohne PIN, blind (ohne Buchbestand und Preise),
+     Liste je Lagerort mit großem Ziffernblock; Touch-Grundsätze wie im Wareneingang (docs/wareneingang.md 8). */
+  body { padding: 2vh 3vw 14vh; display: flex; flex-direction: column; gap: 1.4vh; min-height: 100vh; }
+  header { display: flex; align-items: center; gap: 2vw; }
+  header h1 { margin: 0; font-size: 3.2vh; flex: 1; }
+  header a { color: var(--accent); font-size: 2.2vh; }
+  .hint { color: var(--muted); font-size: 2vh; margin: 0; }
+  .where { display: flex; align-items: center; gap: 2vw; flex-wrap: wrap; }
+  .where .loc { font-size: 4.2vh; font-weight: 700; flex: 1; min-width: 12rem; }
+  .where button, .tools button, .tools a button { min-height: 7vh; font-size: 2.4vh; }
+  .tools { display: flex; gap: 2vw; flex-wrap: wrap; align-items: center; }
+  .tools input[type=search] { flex: 1; min-width: 12rem; font-size: 2.6vh; padding: 1.2vh 1vw; min-height: 7vh; box-sizing: border-box; }
+  .tools label { font-size: 2.2vh; display: inline-flex; align-items: center; gap: .6rem; }
+  .tools label input { width: 3vh; height: 3vh; }
+  #list { display: flex; flex-direction: column; gap: 1vh; }
+  .crow { display: flex; align-items: center; gap: 1.5vw; border: 2px solid var(--line); border-radius: var(--radius);
+          padding: 1.2vh 1.5vw; background: var(--panel); text-align: left; width: 100%; box-sizing: border-box;
+          height: auto; min-height: 10vh; white-space: normal; font-weight: 400; }
+  .crow.done { border-color: var(--ok); background: #f1faf3; }
+  .crow.here { border-color: var(--accent); }
+  .crow .what { flex: 1; font-size: 2.8vh; }
+  .crow .what small { display: block; color: var(--muted); font-size: 2vh; margin-top: .3vh; }
+  .crow .got { font-size: 2.6vh; font-weight: 700; text-align: right; min-width: 10rem; }
+  .crow .got small { display: block; font-weight: 400; color: var(--muted); font-size: 1.9vh; }
+  #foot { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 2px solid var(--line);
+          padding: 1.4vh 3vw; font-size: 2.6vh; font-weight: 700; display: flex; gap: 2vw; align-items: center; z-index: 5; }
+  #foot span { flex: 1; }
+  #foot button { min-height: 7vh; font-size: 2.4vh; }
+  .dlg .list { display: flex; flex-direction: column; gap: .8vh; max-height: 50vh; overflow: auto; margin-top: 1vh; }
+  .dlg .list button { text-align: left; height: auto; min-height: 9vh; font-size: 2.8vh; line-height: 1.25;
+                      white-space: normal; padding: 1.4vh 1.2rem; display: block; width: 100%; box-sizing: border-box; }
+  .dlg .list button small { display: block; margin-top: .4vh; color: var(--muted); font-size: 2vh; }
+  /* Ziffernblock „volle Gebinde“ + „Rest kg“ (O-5) */
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2vw; }
+  .fields.one { grid-template-columns: 1fr; }
+  .field { border: 3px solid var(--line); border-radius: var(--radius); padding: .8vh 1vw; cursor: pointer; }
+  .field.on { border-color: var(--accent); }
+  .field .lab { font-size: 2vh; color: var(--muted); }
+  .field .val { font-size: 4.6vh; font-weight: 700; min-height: 5.6vh; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1vh; margin-top: 1.2vh; }
+  .keys button { min-height: 9vh; font-size: 4vh; font-weight: 700; }
+  .sum { font-size: 2.6vh; margin-top: 1vh; min-height: 3.4vh; }
+  .dlg .checks label { display: flex; align-items: center; gap: .8rem; font-size: 2.4vh; padding: .6vh 0; }
+  .dlg .checks input { width: 3vh; height: 3vh; margin: 0; }
+  .dlg .entries div { display: flex; align-items: center; gap: 1rem; font-size: 2.2vh; padding: .6vh 0; }
+  .dlg .entries div span { flex: 1; }
+  .dlg .entries button { min-height: 6vh; }
+  /* Handy hochkant: Menge unter den Namen, Fußleiste kleiner */
+  @media (max-width: 600px) {
+    .crow { flex-wrap: wrap; }
+    .crow .what { flex-basis: 100%; }
+    .crow .got { min-width: 0; text-align: left; }
+    #foot { font-size: 2vh; }
+    header h1 { font-size: 2.6vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Inventur zählen</h1>
+  <a href="./?wahl=1">Startseite</a>
+</header>
+<p class="hint" id="none" hidden>Es ist keine Inventur offen. Anlegen im Admin-Bereich → Rohstoffe → Bestand → Inventur (PIN).</p>
+<section id="main" hidden>
+  <div class="where">
+    <span class="loc" id="loc">Lagerort wählen</span>
+    <button type="button" id="b-loc" class="primary">Ort wechseln</button>
+    <button type="button" id="b-done">Ort fertig</button>
+  </div>
+  <div class="tools">
+    <input type="search" id="find" placeholder="Suchen: Name, Nummer – oder Ort-Code scannen" autocomplete="off" aria-label="Suchen">
+    <label><input type="checkbox" id="only-open"> nur noch nicht gezählte</label>
+    <a id="cam-link" href="scannen?modus=inventur"><button type="button">Mit Kamera zählen</button></a>
+  </div>
+  <p class="hint">Antippen = Menge eintragen („3 Sack + 12,5 kg“). Liegt hier nichts: „0“. Ein Artikel von einem anderen Ort lässt sich über die Suche hier mitzählen.</p>
+  <div id="list"></div>
+</section>
+<div id="foot" hidden><span id="foot-text"></span><button type="button" id="b-foot">noch nicht gezählt</button></div>
+<script src="ui/common.js"></script>
+<script>
+"use strict";
+(function () {
+  const $ = (id) => document.getElementById(id);
+  let DEVICE = RB.store.get("rezeptbuch_device");
+  if (!DEVICE) {
+    DEVICE = "d-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+    RB.store.set("rezeptbuch_device", DEVICE);
+  }
+  const S = { st: null, loc: undefined, allOpen: false };   // loc: Lagerort-ID, null = ohne Lagerort, undefined = keiner
+  const LOC_KEY = "rezeptbuch_inventur_ort";
+
+  function isAid(it) { return it.type === "aid" || it.type === "goods"; }
+  function unitName(it) { return it.unit_label || (it.type === "goods" ? "Stück" : "VE"); }
+  function qtyText(it, g) {
+    if (g === null || g === undefined) return "–";
+    if (isAid(it)) return (g / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 }) + " " + unitName(it);
+    if (it.pack_g) {
+      const n = Math.floor(g / it.pack_g), rest = g - n * it.pack_g;
+      if (n && rest) return n + " " + it.pack_label + " + " + RB.kg(rest) + " = " + RB.kg(g);
+      if (n) return n + " " + it.pack_label + " = " + RB.kg(g);
+    }
+    return RB.kg(g);
+  }
+  function locName(id) {
+    if (id === null) return "ohne Lagerort";
+    const l = (S.st.locations || []).find((x) => x.id === id);
+    return l ? l.name : "Lagerort " + id;
+  }
+  function belongs(it, loc) { return loc === null ? !it.locations.length : it.locations.some((l) => l.id === loc); }
+  function here(it, loc) { return it.counts.filter((c) => c.location_id === loc); }
+  function atLoc(it, loc) { return belongs(it, loc) || here(it, loc).length > 0; }
+  function openHere(it, loc) { return !here(it, loc).length; }
+
+  async function load() {
+    try { S.st = await RB.api("stocktakes/open"); }
+    catch (e) { await RB.dialog({ title: "Inventur", text: e.message }); return false; }
+    const open = Boolean(S.st && S.st.stocktake);
+    $("none").hidden = open; $("main").hidden = !open; $("foot").hidden = !open;
+    if (open) $("title").textContent = "Inventur zählen: " + S.st.stocktake.name + " · Stichtag " + S.st.stocktake.stichtag_text;
+    return open;
+  }
+
+  function setLocation(loc) {
+    S.loc = loc; S.allOpen = false;
+    RB.store.set(LOC_KEY, loc === null ? "ohne" : String(loc));
+    paint();
+  }
+  async function chooseLocation() {
+    const box = RB.el("div", null, "list");
+    let pick;
+    const done = new Promise((r) => { pick = r; });
+    const add = (label, sub, value) => {
+      const b = RB.el("button", label, "keep");
+      b.type = "button";
+      if (sub) b.appendChild(RB.el("small", sub));
+      b.addEventListener("click", () => pick(value));
+      box.appendChild(b);
+    };
+    (S.st.locations || []).filter((l) => l.total || !l.archived).forEach((l) =>
+      add(l.name, l.open ? "noch " + l.open + " von " + l.total + " zu zählen" : (l.total ? "alles gezählt ✓" : "nichts eingetragen"), l.id));
+    if (S.st.without_location_total) add("ohne Lagerort", S.st.without_location_open ? "noch " + S.st.without_location_open + " zu zählen" : "alles gezählt ✓", null);
+    const dlg = RB.dialog({ title: "Wo wird gezählt?", content: box, buttons: [{ label: "Abbrechen", value: "x" }] });
+    const r = await Promise.race([done, dlg]);
+    document.querySelectorAll(".dlg-back").forEach((b) => b.remove());
+    if (r !== "x" && r !== undefined) setLocation(r);
+  }
+
+  function row(it) {
+    const loc = S.allOpen ? undefined : S.loc;
+    const mine = loc === undefined ? it.counts : here(it, loc);
+    const sum = mine.length ? mine.reduce((a, c) => a + c.qty, 0) : null;
+    const b = RB.el("button", null, "crow keep" + (loc === undefined ? (it.done ? " done" : "") : (mine.length ? " done" : "")));
+    b.type = "button";
+    const what = RB.el("div", it.number + " " + it.name, "what");
+    const sub = [isAid(it) ? "je " + unitName(it) : (it.pack_g ? it.pack_label + " = " + RB.kg(it.pack_g) : "in kg")];
+    if (it.locations.length) sub.push(it.locations.map((l) => l.name + (l.label ? " (" + l.label + ")" : "")).join(", "));
+    if (loc !== undefined && !belongs(it, loc)) sub.push("gehört nicht hierher");
+    what.appendChild(RB.el("small", sub.join(" · ")));
+    b.appendChild(what);
+    const got = RB.el("div", sum === null ? "noch offen" : "gezählt: " + qtyText(it, sum), "got");
+    if (loc !== undefined && it.counts.length > mine.length) got.appendChild(RB.el("small", "gesamt " + qtyText(it, it.counted)));
+    b.appendChild(got);
+    b.addEventListener("click", () => (S.allOpen ? jumpTo(it) : countDialog(it)));
+    return b;
+  }
+
+  function paint() {
+    if (!S.st || !S.st.stocktake) return;
+    const chosen = S.loc !== undefined;
+    $("loc").textContent = S.allOpen ? "Noch nicht gezählt (alle Orte)" : chosen ? "Zählen: " + locName(S.loc) : "Lagerort wählen";
+    $("b-done").hidden = !chosen || S.allOpen;
+    $("cam-link").href = "scannen?modus=inventur" + (chosen ? "&ort=" + (S.loc === null ? "ohne" : S.loc) : "");
+    const needle = $("find").value.trim().toLowerCase();
+    const list = $("list");
+    list.textContent = "";
+    let rows = S.st.items;
+    if (needle) rows = rows.filter((it) => String(it.number) === needle || it.name.toLowerCase().includes(needle)
+      || (it.display_name || "").toLowerCase().includes(needle));
+    else if (S.allOpen) rows = rows.filter((it) => !it.done);
+    else if (chosen) rows = rows.filter((it) => atLoc(it, S.loc) && (!$("only-open").checked || openHere(it, S.loc)));
+    else rows = [];
+    rows.forEach((it) => list.appendChild(row(it)));
+    if (!rows.length) list.appendChild(RB.el("p", needle ? "Nichts gefunden." : chosen ? ($("only-open").checked ? "Hier ist alles gezählt." : "Hier ist nichts eingetragen.") : "Bitte erst den Lagerort wählen.", "hint"));
+    const n = chosen ? S.st.items.filter((it) => belongs(it, S.loc) && openHere(it, S.loc)).length : null;
+    $("foot-text").textContent = (chosen && !S.allOpen ? locName(S.loc) + " · noch zu zählen hier: " + n + " · " : "")
+      + "gesamt: " + S.st.open + " von " + S.st.total;
+    $("b-foot").textContent = S.allOpen ? "zurück zum Ort" : "noch nicht gezählt";
+  }
+
+  function update(item, open) {
+    const i = S.st.items.findIndex((x) => x.id === item.id);
+    if (i >= 0) S.st.items[i] = item; else S.st.items.push(item);
+    if (open !== undefined && open !== null) S.st.open = open;
+    (S.st.locations || []).forEach((l) => { l.open = S.st.items.filter((it) => belongs(it, l.id) && openHere(it, l.id)).length; });
+    S.st.without_location_open = S.st.items.filter((it) => !it.locations.length && !it.counts.length).length;
+    paint();
+  }
+
+  async function jumpTo(it) {
+    const locs = it.locations.filter((l) => openHere(it, l.id));
+    if (!it.locations.length) setLocation(null);
+    else if (locs.length) setLocation(locs[0].id);
+    else setLocation(it.locations[0].id);
+    countDialog(it);
+  }
+
+  // Großer Ziffernblock: „volle Gebinde“ + „Rest kg“ (O-5); Hilfs- und Betriebsstoffe/Handelsware nur „Anzahl“ (K03-72)
+  function keypad(it) {
+    const aid = isAid(it), packs = aid || Boolean(it.pack_g);
+    const v = { packs: "", rest: "" };
+    let on = packs ? "packs" : "rest";
+    const wrap = RB.el("div");
+    const fields = RB.el("div", null, "fields" + (aid || !packs ? " one" : ""));
+    const make = (key, label, unit) => {
+      const f = RB.el("div", null, "field");
+      f.appendChild(RB.el("div", label, "lab"));
+      const val = RB.el("div", "", "val");
+      f.appendChild(val);
+      f.addEventListener("click", () => { on = key; paintF(); });
+      fields.appendChild(f);
+      return { f: f, val: val, unit: unit };
+    };
+    const F = {};
+    if (packs) F.packs = make("packs", aid ? "Anzahl " + unitName(it) : "volle " + (it.pack_label || "Gebinde"), "");
+    if (!aid) F.rest = make("rest", packs ? "+ Rest kg" : "Menge kg", " kg");
+    const sum = RB.el("div", "", "sum");
+    function grams() {
+      const p = parseInt(v.packs || "0", 10);
+      const r = v.rest ? Number(v.rest.replace(",", ".")) : 0;
+      if (Number.isNaN(r)) return null;
+      return aid ? p * 1000 : p * (it.pack_g || 0) + Math.round(r * 1000);
+    }
+    function paintF() {
+      Object.keys(F).forEach((k) => { F[k].f.classList.toggle("on", k === on); F[k].val.textContent = (v[k] || "0") + (v[k] ? F[k].unit : ""); });
+      const g = grams();
+      sum.textContent = (v.packs || v.rest) && g !== null ? "= " + qtyText(it, g) : "";
+    }
+    wrap.appendChild(fields);
+    const keys = RB.el("div", null, "keys");
+    ["7", "8", "9", "4", "5", "6", "1", "2", "3", ",", "0", "⌫"].forEach((k) => {
+      const b = RB.el("button", k, "keep");
+      b.type = "button";
+      b.addEventListener("click", () => {
+        let t = v[on];
+        if (k === "⌫") t = t.slice(0, -1);
+        else if (k === ",") { if (on === "packs" || t.includes(",")) return; t = (t || "0") + ","; }
+        else if (on === "packs" ? t.length < 3 : t.length < 7) t += k;
+        v[on] = t; paintF();
+      });
+      keys.appendChild(b);
+    });
+    wrap.appendChild(keys);
+    wrap.appendChild(sum);
+    paintF();
+    return { el: wrap, body: () => {
+      if (!v.packs && !v.rest) return { packs: 0, rest_kg: "" };          // nichts eingetippt = „0“
+      if (!packs) return { amount_kg: v.rest.replace(/,$/, "") };
+      return { packs: parseInt(v.packs || "0", 10), rest_kg: aid ? "" : v.rest.replace(/,$/, "") };
+    } };
+  }
+
+  async function post(it, body) {
+    return RB.api("stocktakes/open/counts", { method: "POST", body: Object.assign({
+      raw_material_id: it.id, location_id: S.loc, device_id: DEVICE, source: "hand" }, body) });
+  }
+
+  async function countDialog(it) {
+    if (S.loc === undefined) { await chooseLocation(); if (S.loc === undefined) return; }
+    if (!belongs(it, S.loc) && !here(it, S.loc).length) {
+      const where = it.locations.length ? it.locations.map((l) => l.name).join(" / ") : "ohne Lagerort";
+      const ok = await RB.dialog({ title: it.name, text: it.name + " gehört nach " + where + ". Hier (" + locName(S.loc) + ") mitzählen?",
+        buttons: [{ label: "Abbrechen", value: false }, { label: "Hier mitzählen", value: true, kind: "primary" }] });
+      if (!ok) return;
+    }
+    const pad = keypad(it);
+    const mine = here(it, S.loc);
+    const box = RB.el("div");
+    box.appendChild(RB.el("p", "Ort: " + locName(S.loc) + (mine.length ? " · bisher hier " + qtyText(it, mine.reduce((a, c) => a + c.qty, 0)) : "")
+      + ". Liegt hier nichts: leer lassen = 0."));
+    box.appendChild(pad.el);
+    const buttons = [{ label: "Abbrechen", value: "x" }];
+    if (it.counts.length) buttons.push({ label: "Einträge (" + it.counts.length + ")", value: "entries" });
+    buttons.push({ label: "Speichern", value: "save", kind: "primary" });
+    const r = await RB.dialog({ title: it.number + " " + it.name, content: box, buttons: buttons });
+    if (r === "entries") { await entries(it); return; }
+    if (r !== "save") return;
+    const body = pad.body();
+    try {
+      let res;
+      try { res = await post(it, body); }
+      catch (err) {
+        if (err.code !== "already_counted") throw err;
+        const mode = await RB.dialog({ title: it.name, text: "Hier ist schon gezählt: " + qtyText(it, err.data.counted)
+          + ". Dazuzählen (z. B. zweites Regal) oder die bisherige Zählung ersetzen (verzählt – gilt auch für Einträge anderer Geräte)?",
+          buttons: [{ label: "Abbrechen", value: null }, { label: "Ersetzen", value: "replace" }, { label: "Dazuzählen", value: "add", kind: "primary" }] });
+        if (!mode) return;
+        res = await post(it, Object.assign({}, body, { mode: mode }));
+      }
+      update(res.item, res.open);
+    } catch (err) { await RB.dialog({ title: it.name, text: err.message }); }
+  }
+
+  async function entries(it) {
+    const box = RB.el("div", null, "entries");
+    it.counts.forEach((c) => {
+      const line = RB.el("div");
+      line.appendChild(RB.el("span", (c.location_name || "ohne Lagerort") + ": " + qtyText(it, c.qty) + (c.source === "scan" ? " (Scan)" : "")
+        + (c.device_id === DEVICE ? " · dieses Gerät" : "") + " · " + new Date(c.created_at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })));
+      const del = RB.el("button", "löschen", "keep");
+      del.type = "button";
+      del.addEventListener("click", async () => {
+        try { const res = await RB.api("stocktakes/open/counts/" + c.id, { method: "DELETE" }); update(res.item, res.open); line.remove(); }
+        catch (err) { line.appendChild(RB.el("small", err.message)); }
+      });
+      line.appendChild(del);
+      box.appendChild(line);
+    });
+    await RB.dialog({ title: "Einträge " + it.name, content: box, buttons: [{ label: "Schließen", value: true, kind: "primary" }] });
+  }
+
+  // „Ort fertig“ (O-4): hier noch nicht gezählte, vorgewählt „0“, einzeln abwählbar
+  $("b-done").addEventListener("click", async () => {
+    if (S.loc === undefined) return;
+    const rest = S.st.items.filter((it) => belongs(it, S.loc) && openHere(it, S.loc));
+    if (!rest.length) { await RB.dialog({ title: "Ort fertig", text: "Hier ist schon alles gezählt." }); return; }
+    const box = RB.el("div", null, "checks");
+    const boxes = rest.map((it) => {
+      const l = document.createElement("label");
+      const c = document.createElement("input"); c.type = "checkbox"; c.checked = true;
+      l.appendChild(c); l.appendChild(document.createTextNode(it.number + " " + it.name + " → 0"));
+      box.appendChild(l);
+      return { it: it, c: c };
+    });
+    const ok = await RB.dialog({ title: "Ort fertig: " + locName(S.loc), text: "Diese sind hier noch nicht gezählt. Angehakte werden mit 0 eingetragen.",
+      content: box, buttons: [{ label: "Abbrechen", value: false }, { label: "0 eintragen", value: true, kind: "primary" }] });
+    if (!ok) return;
+    try {
+      const res = await RB.api("stocktakes/open/location-done", { method: "POST",
+        body: { location_id: S.loc, raw_material_ids: boxes.filter((b) => b.c.checked).map((b) => b.it.id), device_id: DEVICE } });
+      await load(); paint();
+      await RB.dialog({ title: "Ort fertig", text: res.zeroed + " mit 0 eingetragen. Noch zu zählen gesamt: " + res.open + "." });
+    } catch (err) { await RB.dialog({ title: "Ort fertig", text: err.message }); }
+  });
+
+  $("b-loc").addEventListener("click", chooseLocation);
+  $("only-open").addEventListener("change", paint);
+  $("b-foot").addEventListener("click", () => { S.allOpen = !S.allOpen; $("find").value = ""; paint(); });
+  $("find").addEventListener("input", paint);
+  // Ort-Code (Handscanner tippt + Enter): wechselt den Ort (O-3); sonst erster Treffer öffnet den Ziffernblock
+  $("find").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const t = $("find").value.trim();
+    const loc = (S.st.locations || []).find((l) => l.code && l.code.toLowerCase() === t.toLowerCase());
+    if (loc) { $("find").value = ""; setLocation(loc.id); return; }
+    const first = $("list").querySelector("button.crow");
+    if (first) first.click();
+  });
+
+  (async function () {
+    if (!(await load())) return;
+    const saved = RB.store.get(LOC_KEY);
+    if (saved === "ohne" && S.st.without_location_total) setLocation(null);
+    else if (saved && (S.st.locations || []).some((l) => String(l.id) === saved)) setLocation(Number(saved));
+    else { paint(); await chooseLocation(); }
+  })();
+  // andere Geräte zählen mit: beim Zurückkehren auf die Seite neu laden
+  document.addEventListener("visibilitychange", async () => { if (!document.hidden && S.st && S.st.stocktake) { await load(); paint(); } });
+})();
+</script>
+</body>
+</html>

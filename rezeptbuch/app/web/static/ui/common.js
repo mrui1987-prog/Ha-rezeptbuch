@@ -4,8 +4,8 @@
 "use strict";
 
 (function () {
-  // Basis: alles vor /station/…, /admin…, /scannen, /planer, /wareneingang bzw. die Startseite selbst (Ingress-Präfix bleibt erhalten)
-  const BASE = location.pathname.replace(/\/(station\/[^\/]*|admin(\/[^\/]*)?|scannen|planer|wareneingang)?\/?$/, "/");
+  // Basis: alles vor /station/…, /admin…, /scannen, /planer, /wareneingang, /inventur bzw. die Startseite selbst (Ingress-Präfix bleibt erhalten)
+  const BASE = location.pathname.replace(/\/(station\/[^\/]*|admin(\/[^\/]*)?|scannen|planer|wareneingang|inventur)?\/?$/, "/");
   const API = BASE + "api/v1/";
 
   function el(tag, text, cls) {

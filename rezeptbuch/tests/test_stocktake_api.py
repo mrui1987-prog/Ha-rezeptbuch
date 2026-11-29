@@ -85,3 +85,36 @@ def test_cancel(client, auth):
     assert client.post(f"/api/v1/admin/stocktakes/{sid}/cancel", headers=auth).json()["status"] == "cancelled"
     assert client.post("/api/v1/stocktakes/open/counts", json={"raw_material_id": 1, "amount_kg": "1"}).json()["code"] \
         == "no_open_stocktake"
+
+
+def test_detail_concept_endpoints(client, auth):
+    """docs/inventur.md: Zwischeninventur-Haken und Filter, Dazuzählen/Ersetzen, Zählliste .xlsx, Wahl beim Abschluss."""
+    a = make(client, auth)
+    b = make(client, auth, name="Haselnüsse", interim_stocktake=True)
+    assert client.get(f"/api/v1/raw-materials/{b}").json()["interim_stocktake"] is True
+    assert [x["id"] for x in client.get("/api/v1/raw-materials?interim=true").json()] == [b]
+    r = client.patch(f"/api/v1/admin/raw-materials/{a}", json={"interim_stocktake": True}, headers=auth)
+    assert r.status_code == 200, r.text
+    r = client.post("/api/v1/admin/stocktakes", json={"name": "Monat", "scope": "interim", "stichtag": "2099-12-31"},
+                    headers=auth)
+    assert r.status_code == 201 and r.json()["scope"] == "interim"
+    sid = r.json()["id"]
+    body = {"raw_material_id": a, "packs": 1, "device_id": "handy"}
+    assert client.post("/api/v1/stocktakes/open/counts", json=body).status_code == 201
+    r = client.post("/api/v1/stocktakes/open/counts", json=body)
+    assert r.status_code == 409 and r.json()["code"] == "already_counted" and r.json()["counted"] == 25000
+    r = client.post("/api/v1/stocktakes/open/counts", json=dict(body, mode="replace", packs=2))
+    assert r.status_code == 201 and r.json()["item"]["counted"] == 50000
+    assert client.get(f"/api/v1/admin/stocktakes/{sid}/countlist.xlsx").status_code == 401
+    r = client.get(f"/api/v1/admin/stocktakes/{sid}/countlist.xlsx", headers=auth)
+    assert r.status_code == 200 and r.content[:2] == b"PK" and "Zaehlliste_" in r.headers["content-disposition"]
+    pv = client.get(f"/api/v1/admin/stocktakes/{sid}?keep_ids=&no_start_ids=", headers=auth).json()
+    assert {ln["raw_material_id"] for ln in pv["lines"]} == {a, b} and "stock_at_cutoff" in pv["lines"][0]
+    r = client.post(f"/api/v1/admin/stocktakes/{sid}/close", json={"confirm": True}, headers=auth)
+    assert r.status_code == 200 and "backup_file" in r.json()
+
+
+def test_count_page_and_start_tile(client):
+    r = client.get("/inventur")
+    assert r.status_code == 200 and "Inventur zählen" in r.text and "stocktakes/open" in r.text
+    assert 'id="tile-inventur"' in client.get("/").text

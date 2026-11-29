@@ -28,6 +28,7 @@ STATION_PAGE = Path(__file__).parent / "static" / "station.html"
 SCAN_PAGE = Path(__file__).parent / "static" / "scan.html"
 RECEIVING_PAGE = Path(__file__).parent / "static" / "receiving.html"
 PLAN_PAGE = Path(__file__).parent / "static" / "plan.html"
+STOCKTAKE_PAGE = Path(__file__).parent / "static" / "inventur.html"
 UI_DIR = Path(__file__).parent / "static" / "ui"
 UI_FILES = {"common.css": "text/css; charset=utf-8", "common.js": "text/javascript; charset=utf-8"}
 STATIONS = (1, 2)
@@ -95,6 +96,12 @@ def scan_page() -> HTMLResponse:
 def receiving_page() -> HTMLResponse:
     """Wareneingang Teil W1 (docs/wareneingang.md): Beleg hochladen, Lieferung abhaken, Archiv."""
     return HTMLResponse(RECEIVING_PAGE.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/inventur", response_class=HTMLResponse)
+def stocktake_page() -> HTMLResponse:
+    """Inventur zählen (docs/inventur.md 5, K03-71): Liste je Lagerort mit Ziffernblock, ohne PIN, blind."""
+    return HTMLResponse(STOCKTAKE_PAGE.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
 
 
 @router.get("/planer", response_class=HTMLResponse)

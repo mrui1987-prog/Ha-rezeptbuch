@@ -30,6 +30,7 @@
     <button type="button" class="primary" data-station="2">Waage 2</button>
     <a class="tile" href="scannen">Scannen</a>
     <a class="tile" href="wareneingang">Waren&shy;eingang</a>
+    <a class="tile hidden" id="tile-inventur" href="inventur" style="background:var(--accent)">Inventur</a>
   </div>
 </div>
 <a class="admin" href="admin/login">Admin-Bereich (Rohstoffe, Rezepte, Berechnung, Waagen, Ablauf)</a>
@@ -51,7 +52,11 @@
     RB.store.set(KEY, b.dataset.station);
     location.replace("station/" + b.dataset.station);
   }));
-  RB.api("system/info").then((i) => { document.getElementById("version").textContent = "Version " + i.version; }).catch(() => {});
+  // Kachel „Inventur“ nur, solange eine Inventur offen ist (K03-71)
+  RB.api("stocktakes/open").then((v) => {
+    if (v && v.stocktake) document.getElementById("tile-inventur").classList.remove("hidden");
+  }).catch(() => {});
+    RB.api("system/info").then((i) => { document.getElementById("version").textContent = "Version " + i.version; }).catch(() => {});
 })();
 </script>
 </body>

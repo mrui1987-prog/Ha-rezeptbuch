@@ -99,6 +99,8 @@
   #st-preview-table td.diff-pos { color: #15803d; }
   #st-preview-table tr.uncounted td { background: #fff8e1; }
   #st-preview-table tr.missing td { background: #fff3cd; }
+  #st-preview-table td.big { background: #ffe0b2; font-weight: bold; }
+  #st-preview-table tr.archived td { color: #6b7280; }
   #st-totals { font-size: 1.1rem; font-weight: bold; margin: .5rem 0; }
   #print-area { display: none; }
   #print-area table { width: 100%; border-collapse: collapse; margin-bottom: 1rem; }
@@ -166,6 +168,7 @@
         <label class="inline"><input id="only-zero" type="checkbox"> Toleranz 0 %</label>
         <label class="inline"><input id="only-noprice" type="checkbox"> ohne Preis</label>
         <label class="inline"><input id="only-unused" type="checkbox"> in keinem Rezept verwendet</label>
+        <label class="inline"><input id="only-interim" type="checkbox"> Zwischeninventur</label>
         <button type="button" id="filter-reset">Filter zurücksetzen</button>
       </div>
 
@@ -180,6 +183,7 @@
           <option value="alert">Meldewert setzen</option>
           <option value="stock">Bestand: Führung beenden / auf 0</option>
           <option value="active_source">Aktive Bezugsquelle setzen</option>
+          <option value="interim">Zwischeninventur an/aus</option>
           <option value="move">Verschieben nach …</option>
           <option value="copy">Kopieren nach …</option>
           <option value="export">Auswahl exportieren (CSV)</option>
@@ -191,6 +195,7 @@
         <input id="bv-alert" class="hidden" inputmode="decimal" placeholder="Meldewert kg (leer = löschen)" style="width:14rem" aria-label="Meldewert">
         <select id="bv-stock" class="hidden" aria-label="Bestand"><option value="zero">auf 0 setzen</option><option value="end">Bestandsführung beenden</option></select>
         <select id="bv-dealer" class="hidden" aria-label="Händler"></select>
+        <select id="bv-interim" class="hidden" aria-label="Zwischeninventur"><option value="on">Haken setzen</option><option value="off">Haken entfernen</option></select>
         <button type="button" id="bulk-go" disabled>Vorschau …</button>
         <button type="button" id="bulk-clear">Auswahl aufheben</button>
       </div>
@@ -279,6 +284,8 @@
             <div><label for="f-alert">Meldewert in kg (optional)</label>
                  <input id="f-alert" inputmode="decimal" style="width:100%" placeholder="z. B. 25">
                  <div class="small">Den Bestand selbst im Reiter „Bestand“ buchen.</div></div>
+            <div><label class="inline"><input id="f-interim" type="checkbox"> Zwischeninventur</label>
+                 <div class="small">Kommt in jede Zwischeninventur (z. B. monatlich teure oder schnell drehende Artikel).</div></div>
           </div>
           <p class="small no-aid">0 g = Handzugabe (nur quittieren, nicht wiegen). 0 % wird gewogen; bei der Verwiegung nie enger als 1 g.</p>
           <p class="small aid-only hidden">Hilfs- und Betriebsstoff: gezählt in Verpackungseinheiten, Preis und Meldewert je Einheit; nie in Rezepten, an der Waage oder im Planer.</p>
@@ -371,23 +378,29 @@
           <div class="toolbar">
             <input id="st-name" maxlength="60" class="grow" placeholder="Bezeichnung, z. B. Jahresinventur 2026" aria-label="Bezeichnung">
             <label class="inline">Stichtag <input id="st-day" type="date"></label>
-            <select id="st-scope" aria-label="Umfang"><option value="stocked">alle bestandsgeführten</option><option value="active">alle aktiven</option></select>
+            <select id="st-scope" aria-label="Umfang"><option value="stocked">alle bestandsgeführten</option><option value="active">alle aktiven</option><option value="interim">Zwischeninventur (Haken am Rohstoff)</option></select>
             <button type="button" id="st-create">Inventur anlegen</button>
           </div>
-          <p class="small">Hilfs- und Betriebsstoffe und Handelsware (in Stück, Pfand getrennt) sind immer dabei. Höchstens eine Inventur ist offen.</p>
+          <p class="small">Hilfs- und Betriebsstoffe und Handelsware (in Stück, Pfand getrennt) sind immer dabei. Höchstens eine Inventur ist offen.
+            Zwischeninventur: nur Artikel mit Haken „Zwischeninventur“ (Rohstoffseite, Filter in der Liste), an allen ihren Lagerorten.
+            Der Wert gilt immer zum Stichtag 24:00 – gezählt werden darf davor oder danach, das System rechnet die Bewegungen dazwischen heraus.</p>
         </div>
         <div id="st-open" class="hidden">
           <p id="st-head"></p>
           <div class="toolbar">
-            <a id="st-count-link" href="../scannen?modus=inventur"><button type="button">Zählen (Scan-Seite)</button></a>
+            <a id="st-count-page" href="../inventur"><button type="button">Zählen (Seite Inventur)</button></a>
+            <a id="st-count-link" href="../scannen?modus=inventur"><button type="button">Zählen mit Kamera</button></a>
             <button type="button" id="st-print">Zählliste drucken</button>
+            <button type="button" id="st-countlist-xlsx">Zählliste Excel</button>
             <button type="button" id="st-preview-btn">Vorschau und Abschluss</button>
             <button type="button" id="st-cancel">Verwerfen</button>
           </div>
           <div id="st-preview" class="hidden">
-            <p class="small">Je Rohstoff: gezählt, Buchbestand jetzt, Bewegungen seit der Zählung, neuer Bestand, Differenz und Wert
-              (gezählte Menge × Preis der aktiven Bezugsquelle, wird beim Abschluss festgeschrieben). Ungezählte bleiben
-              „unverändert“ oder einzeln „auf 0“.</p>
+            <p class="small">Je Rohstoff: gezählt, Buchbestand jetzt, Bewegungen seit der Zählung, neuer Bestand (wird gebucht),
+              Differenz (orange ab ±10 % oder ±1 Gebinde), Bestand am Stichtag und Wert (Stichtagsmenge × Preis der aktiven
+              Bezugsquelle, wird beim Abschluss festgeschrieben). Wahl je Zeile: Ungezählte „unverändert“ oder „auf 0“;
+              archivierte mit Bestand vorgewählt „auf 0“; gezählte ohne Bestandsführung „Bestand ab jetzt führen“ (vorgehakt).
+              Vor dem Abschluss wird die Datenbank gesichert.</p>
             <div class="toolbar">
               <label class="inline"><input type="checkbox" id="st-only-open"> nur nicht gezählte</label>
               <button type="button" id="st-all-zero">alle ungezählten auf 0</button>
@@ -395,7 +408,7 @@
             </div>
             <div class="scroll" style="max-height:32rem;overflow:auto"><table id="st-preview-table"><thead><tr><th class="num">Nr.</th><th>Name</th><th>Lagerort</th>
               <th class="num">gezählt</th><th class="num">Buchbestand</th><th class="num">seit Zählung</th><th class="num">neuer Bestand</th>
-              <th class="num">Differenz</th><th class="num">Preis €</th><th class="num">Wert €</th><th>ungezählt</th></tr></thead>
+              <th class="num">Differenz</th><th class="num">am Stichtag</th><th class="num">Preis €</th><th class="num">Wert €</th><th>Wahl</th><th>Hinweise</th></tr></thead>
               <tbody id="st-rows"></tbody></table></div>
             <div id="st-totals"></div>
             <div class="toolbar"><button type="button" id="st-close">Inventur abschließen</button></div>
@@ -409,7 +422,7 @@
         <div id="st-result" class="hidden">
           <h3 id="st-result-head"></h3>
           <div class="scroll" style="max-height:28rem;overflow:auto"><table><thead><tr><th class="num">Nr.</th><th>Name</th><th class="num">gezählt</th>
-            <th class="num">vorher</th><th class="num">nachher</th><th class="num">Preis €</th><th class="num">Wert €</th><th>Hinweis</th></tr></thead>
+            <th class="num">vorher</th><th class="num">nachher</th><th class="num">am Stichtag</th><th class="num">Preis €</th><th class="num">Wert €</th><th>Hinweis</th></tr></thead>
             <tbody id="st-result-rows"></tbody></table></div>
         </div>
       </div>
@@ -1053,7 +1066,7 @@ async function findByNumber(number) {
 // ---- Liste mit Filtern (Abschnitt 3) -----------------------------------------------------
 
 const FILTER_FIELDS = { search: "", "f-status": "active", "f-ftype": "raw", "f-stock": "", "f-dealer": "",
-                        "only-zero": false, "only-noprice": false, "only-unused": false };
+                        "only-zero": false, "only-noprice": false, "only-unused": false, "only-interim": false };
 function saveFilter() {
   const data = {};
   Object.keys(FILTER_FIELDS).forEach((id) => { data[id] = typeof FILTER_FIELDS[id] === "boolean" ? $(id).checked : $(id).value; });
@@ -1079,6 +1092,7 @@ function listQuery() {
   if ($("only-zero").checked) q.set("zero_percent", "true");
   if ($("only-noprice").checked) q.set("no_price", "true");
   if ($("only-unused").checked) q.set("unused", "true");
+  if ($("only-interim").checked) q.set("interim", "true");
   return q.toString();
 }
 
@@ -1133,14 +1147,15 @@ function renderRows() {
 }
 
 $("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 300); });
-["f-status", "f-ftype", "f-stock", "f-dealer", "only-zero", "only-noprice", "only-unused"].forEach((id) => $(id).addEventListener("change", loadList));
+["f-status", "f-ftype", "f-stock", "f-dealer", "only-zero", "only-noprice", "only-unused", "only-interim"].forEach((id) => $(id).addEventListener("change", loadList));
 $("filter-reset").addEventListener("click", () => { restoreFilter(true); loadList(); });
 $("btn-new").addEventListener("click", () => openItem(null));
 
 // ---- Sammelaktionen (Abschnitt 5, M03-21) ----------------------------------------------
 
 const BULK_TITLE = { archive: "Archivieren", restore: "Wiederherstellen", tolerance: "Toleranz setzen", type: "Typ setzen",
-                     alert: "Meldewert setzen", stock: "Bestand", active_source: "Aktive Bezugsquelle setzen" };
+                     alert: "Meldewert setzen", stock: "Bestand", active_source: "Aktive Bezugsquelle setzen",
+                     interim: "Zwischeninventur" };
 const STATUS_TEXT = { changed: "wird geändert", unchanged: "ohne Änderung", skipped: "übersprungen" };
 let bulkPreview = null;
 
@@ -1157,6 +1172,7 @@ function bulkValueFields() {
   show("bv-alert", a === "alert");
   show("bv-stock", a === "stock");
   show("bv-dealer", a === "active_source");
+  show("bv-interim", a === "interim");
   show("bv-target", a === "move" || a === "copy");
   show("bulk-panel", false);
   updateBulkBar();
@@ -1176,6 +1192,7 @@ function bulkBody(preview) {
   if (action === "alert") body.value = { value: emptyToNull($("bv-alert").value) };
   if (action === "stock") body.value = { mode: $("bv-stock").value };
   if (action === "active_source") body.value = { dealer_id: Number($("bv-dealer").value) || null };
+  if (action === "interim") body.value = { on: $("bv-interim").value === "on" };
   if (!preview) {
     body.confirm = true;
     if (action === "archive") {
@@ -1388,6 +1405,7 @@ function fillForm() {
   fillCodes(item);
   $("f-register").value = item && item.register_no ? String(item.register_no) : "";
   $("f-deposit").checked = Boolean(item && item.is_deposit);
+  $("f-interim").checked = Boolean(item && item.interim_stocktake);
   $("f-register-hint").textContent = item && item.register_hint ? item.register_hint
     : item && item.register_name ? "Kasse: " + item.register_name
     : item && item.register_no ? "⚠ Kassennummer " + item.register_no + " steht nicht in der Artikelliste der Kasse." : "";
@@ -1458,6 +1476,7 @@ function formPayload() {
   });
   // Mit aktiver Bezugsquelle gehört der Preis ihr (M04-14): Feld ist dann nur Anzeige und wird nicht geschickt
   if (!$("f-price").readOnly) payload.price_per_kg = emptyToNull($("f-price").value);
+  payload.interim_stocktake = $("f-interim").checked;
   const number = emptyToNull($("f-number").value);
   if (number !== null) payload.number = number;
   if ($("f-type").value === "goods") {
@@ -1848,9 +1867,16 @@ $("src-cancel").addEventListener("click", () => { resetSourceForm(); fillDealerS
 // ---- Inventur (docs/strichcode.md 5, Teil I1) ------------------------------------------------
 
 $("st-count-link").href = BASE + "scannen?modus=inventur";
+$("st-count-page").href = BASE + "inventur";
 let stOpen = null;          // offene Inventur (Kopf) oder null
 let stLines = [];           // Vorschau-Zeilen
 const stZero = new Set();   // ungezählte „auf 0“ (K03-57: vorgewählt „unverändert“)
+const stKeep = new Set();   // archivierte mit Bestand „unverändert“ (K03-70: vorgewählt „auf 0“)
+const stNoStart = new Set(); // gezählt ohne Bestandsführung: „Bestand ab jetzt führen“ abgewählt (K03-68)
+function stChoiceQuery() {
+  return "?zero_ids=" + Array.from(stZero).join(",") + "&keep_ids=" + Array.from(stKeep).join(",")
+    + "&no_start_ids=" + Array.from(stNoStart).join(",");
+}
 
 function stQty(ln, g) {
   if (g === null || g === undefined) return "";
@@ -1905,7 +1931,7 @@ $("st-create").addEventListener("click", async () => {
   try {
     await api("admin/stocktakes", { method: "POST", body: { name: $("st-name").value, stichtag: $("st-day").value, scope: $("st-scope").value } });
     $("st-name").value = "";
-    stZero.clear();
+    stZero.clear(); stKeep.clear(); stNoStart.clear();
     await loadStocktake();
   } catch (err) { handleError(err, "st-msg"); }
 });
@@ -1917,14 +1943,17 @@ $("st-cancel").addEventListener("click", async () => {
 });
 $("st-preview-btn").addEventListener("click", loadStocktakePreview);
 $("st-only-open").addEventListener("change", paintStocktakePreview);
-$("st-all-zero").addEventListener("click", () => { stLines.forEach((ln) => { if (ln.counted === null) stZero.add(ln.raw_material_id); }); loadStocktakePreview(); });
+$("st-all-zero").addEventListener("click", () => { stLines.forEach((ln) => { if (ln.counted === null && !ln.archived) stZero.add(ln.raw_material_id); }); loadStocktakePreview(); });
+$("st-countlist-xlsx").addEventListener("click", () => {
+  if (stOpen) download("admin/stocktakes/" + stOpen.id + "/countlist.xlsx", "Zaehlliste_" + stOpen.stichtag + ".xlsx", "st-msg");
+});
 $("st-none-zero").addEventListener("click", () => { stZero.clear(); loadStocktakePreview(); });
 
 async function loadStocktakePreview() {
   if (!stOpen) return;
   showMsg("st-msg", "");
   try {
-    const data = await api("admin/stocktakes/" + stOpen.id + "?zero_ids=" + Array.from(stZero).join(","));
+    const data = await api("admin/stocktakes/" + stOpen.id + stChoiceQuery());
     stLines = data.lines;
     show("st-preview", true);
     paintStocktakePreview(data.totals);
@@ -1942,12 +1971,13 @@ function paintStocktakePreview(totals) {
     const aid = stSection(ln);
     if (aid !== lastAid) {
       const h = document.createElement("tr");
-      const c = cell(h, aid); c.colSpan = 11; c.style.fontWeight = "bold";
+      const c = cell(h, aid); c.colSpan = 13; c.style.fontWeight = "bold";
       body.appendChild(h);
       lastAid = aid;
     }
     const tr = document.createElement("tr");
-    if (ln.counted === null) tr.className = "uncounted";
+    if (ln.archived) tr.className = "archived";
+    else if (ln.counted === null) tr.className = "uncounted";
     else if (ln.missing_price) tr.className = "missing";
     cell(tr, String(ln.number), "num");
     cell(tr, ln.name);
@@ -1958,17 +1988,33 @@ function paintStocktakePreview(totals) {
     cell(tr, ln.stock_after === null ? "ohne Führung" : stQty(ln, ln.stock_after), "num");
     const d = cell(tr, ln.diff ? stSigned(ln, ln.diff) : (ln.diff === 0 ? "0" : ""), "num");
     if (ln.diff < 0) d.classList.add("diff-neg"); else if (ln.diff > 0) d.classList.add("diff-pos");
+    if (ln.big_diff) d.classList.add("big");
+    cell(tr, ln.stock_at_cutoff === null || ln.stock_at_cutoff === undefined ? "" : stQty(ln, ln.stock_at_cutoff), "num");
     cell(tr, ln.price_cents === null ? (ln.value_qty ? "fehlt" : "") : priceText(ln.price_cents), "num");
     cell(tr, ln.value_cents === null ? "" : priceText(ln.value_cents), "num");
     const td = cell(tr, "");
+    const id = ln.raw_material_id;
     if (ln.counted === null) {
+      // Ungezählt (K03-57) bzw. archiviert mit Bestand (K03-70, Vorgabe „auf 0“)
       const sel = document.createElement("select");
-      sel.setAttribute("aria-label", "Ungezählt: " + ln.name);
+      sel.setAttribute("aria-label", (ln.archived ? "Archiviert: " : "Ungezählt: ") + ln.name);
       [["unchanged", "unverändert"], ["zero", "auf 0"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); });
-      sel.value = stZero.has(ln.raw_material_id) ? "zero" : "unchanged";
-      sel.addEventListener("change", () => { if (sel.value === "zero") stZero.add(ln.raw_material_id); else stZero.delete(ln.raw_material_id); loadStocktakePreview(); });
+      sel.value = ln.action;
+      sel.addEventListener("change", () => {
+        if (ln.archived) { if (sel.value === "unchanged") stKeep.add(id); else stKeep.delete(id); }
+        else if (sel.value === "zero") stZero.add(id); else stZero.delete(id);
+        loadStocktakePreview();
+      });
       td.appendChild(sel);
+    } else if (ln.action === "start" || ln.action === "counted_only") {
+      // Gezählt ohne Bestandsführung (K03-68): „Bestand ab jetzt führen“, vorgehakt
+      const l = document.createElement("label"); l.className = "inline";
+      const c = document.createElement("input"); c.type = "checkbox"; c.checked = ln.action === "start";
+      c.addEventListener("change", () => { if (c.checked) stNoStart.delete(id); else stNoStart.add(id); loadStocktakePreview(); });
+      l.appendChild(c); l.appendChild(document.createTextNode(" Bestand ab jetzt führen"));
+      td.appendChild(l);
     }
+    cell(tr, (ln.hints || []).join(", "));
     body.appendChild(tr);
   });
   const t = stTotals;
@@ -1976,20 +2022,25 @@ function paintStocktakePreview(totals) {
     $("st-totals").textContent = "Rohstoffe " + priceText(t.materials_cents) + " € · Hilfs- und Betriebsstoffe " + priceText(t.aids_cents)
       + " € · Handelsware " + priceText(t.goods_cents || 0) + " € · Pfand " + priceText(t.deposit_cents || 0)
       + " € · Gesamt " + priceText(t.total_cents) + " €" + (t.missing_price_count ? " (ohne " + t.missing_price_count + " Position(en) ohne Preis)" : "")
-      + " · gezählt " + t.counted + ", ungezählt " + t.uncounted + (t.incomplete ? ", nicht an allen Orten " + t.incomplete : "");
+      + " · gezählt " + t.counted + ", ungezählt " + t.uncounted + (t.incomplete ? ", nicht an allen Orten " + t.incomplete : "")
+      + (t.big_diff ? ", auffällige Differenz " + t.big_diff : "") + (t.archived ? ", archiviert mit Bestand " + t.archived : "")
+      + (t.without_tracking ? ", ohne Bestandsführung gezählt " + t.without_tracking : "");
   }
 }
 $("st-close").addEventListener("click", async () => {
   if (!stOpen) return;
   const t = stTotals || {};
   const zero = stZero.size;
+  const archZero = (t.archived || 0) - stKeep.size;
   const text = "Inventur „" + stOpen.name + "“ abschließen? Je gezähltem Rohstoff wird der Bestand gesetzt (Vermerk „Inventur "
-    + stOpen.stichtag_text + "“)" + (zero ? ", " + zero + " ungezählte auf 0" : "") + ". Preise und Wert werden festgeschrieben;"
+    + stOpen.stichtag_text + "“)" + (zero ? ", " + zero + " ungezählte auf 0" : "") + (archZero > 0 ? ", " + archZero + " archivierte auf 0" : "")
+    + ". Wert zum Stichtag " + priceText(t.total_cents || 0) + " €; Preise und Wert werden festgeschrieben, vorher wird die Datenbank gesichert;"
     + " danach ist die Inventur unveränderlich." + (t.uncounted ? " " + (t.uncounted - zero) + " ungezählte bleiben unverändert." : "");
   if (!(await askConfirm(text, "Abschließen"))) return;
   try {
-    const res = await api("admin/stocktakes/" + stOpen.id + "/close", { method: "POST", body: { confirm: true, zero_ids: Array.from(stZero) } });
-    stZero.clear();
+    const res = await api("admin/stocktakes/" + stOpen.id + "/close", { method: "POST", body: { confirm: true,
+      zero_ids: Array.from(stZero), keep_ids: Array.from(stKeep), no_start_ids: Array.from(stNoStart) } });
+    stZero.clear(); stKeep.clear(); stNoStart.clear();
     show("st-preview", false);
     await loadStocktake();
     showMsg("st-msg", "Inventur abgeschlossen. Wert " + priceText(res.totals.total_cents) + " €.", "info");
@@ -2012,9 +2063,10 @@ async function showStocktakeResult(id) {
     cell(tr, ln.counted === null ? "–" : stQty(ln, ln.counted), "num");
     cell(tr, ln.book_before === null ? "" : stQty(ln, ln.book_before), "num");
     cell(tr, ln.stock_after === null ? "" : stQty(ln, ln.stock_after), "num");
+    cell(tr, ln.stock_at_cutoff === null || ln.stock_at_cutoff === undefined ? "" : stQty(ln, ln.stock_at_cutoff), "num");
     cell(tr, ln.price_cents === null ? "" : priceText(ln.price_cents), "num");
     cell(tr, ln.value_cents === null ? "" : priceText(ln.value_cents), "num");
-    cell(tr, ln.action === "zero" ? "auf 0" : ln.action === "unchanged" ? "nicht gezählt, unverändert" : (ln.missing_price ? "ohne Preis" : ""));
+    cell(tr, [ln.action === "set" ? "" : ln.action_text, ln.missing_price ? "ohne Preis" : ""].filter(Boolean).join(", "));
     body.appendChild(tr);
   });
   show("st-result", true);

@@ -20,7 +20,7 @@ from . import service, sources, stock
 from .models import tolerance_display
 
 MAX_BULK = 1000
-ACTIONS = ("archive", "restore", "tolerance", "type", "alert", "stock", "active_source")
+ACTIONS = ("archive", "restore", "tolerance", "type", "alert", "stock", "active_source", "interim")
 TYPE_TEXT = {"standard": "Standard", "flour": "Mehl", "aid": "Hilfs- und Betriebsstoff", "goods": "Handelsware"}
 NOTE = "Sammelaktion"
 
@@ -38,7 +38,7 @@ def _kg(grams) -> str:
 
 def _row(conn, rm_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT id, number, name, archived, type, tolerance_unit, tolerance_value, stock_g, "
-                       "stock_alert_g FROM raw_material WHERE id = ?", (rm_id,)).fetchone()
+                       "stock_alert_g, interim_stocktake FROM raw_material WHERE id = ?", (rm_id,)).fetchone()
     if row is None:
         raise ValidationError("Rohstoff nicht gefunden.", code="not_found")
     return row
@@ -81,6 +81,12 @@ def _one(conn, action: str, rm_id: int, data: dict, stock_zero_ids: set[int]) ->
         if not changes:
             return "unchanged", "Meldewert " + _kg(row["stock_alert_g"])
         return "changed", "Meldewert " + _kg(row["stock_alert_g"]) + " → " + _kg(new["stock_alert_g"])
+    if action == "interim":                     # Haken „Zwischeninventur“ (K03-66)
+        on = bool(data.get("on"))
+        if bool(row["interim_stocktake"]) == on:
+            return "unchanged", "Zwischeninventur " + ("schon an" if on else "schon aus")
+        service.update_in_tx(conn, rm_id, {"interim_stocktake": on})
+        return "changed", "Zwischeninventur " + ("an" if on else "aus")
     if action == "stock":
         if row["stock_g"] is None:
             return "unchanged", "keine Bestandsführung"
@@ -122,6 +128,8 @@ def _check(data: dict) -> tuple[str, list[int], dict]:
         raise ValidationError("Bitte wählen: Führung beenden oder auf 0 setzen.", field="mode")
     if action == "active_source" and (isinstance(value.get("dealer_id"), bool) or not isinstance(value.get("dealer_id"), int)):
         raise ValidationError("Bitte einen Händler wählen.", field="dealer_id")
+    if action == "interim" and not isinstance(value.get("on"), bool):
+        raise ValidationError("Bitte wählen: Zwischeninventur an oder aus.", field="on")
     if action == "alert" and "value" not in value:
         raise ValidationError("Bitte einen Meldewert angeben (leer = löschen).", field="value")
     return action, ids, value
