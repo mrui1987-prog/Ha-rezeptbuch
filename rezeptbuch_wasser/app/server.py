@@ -17,6 +17,7 @@ from . import __version__, i18n
 from .config import (STRANDS, SECONDS_PLACEHOLDER, ConfigError, export_document,
                      parse_import)
 from .engine import EngineError
+from .ha_client import HAError
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +82,17 @@ class App:
             self._idle()
             name = self._strand(m.group(1))
             return 200, {"strand": self.store.save_strand(name, self._obj(body))}
+        if method == "PUT" and path == "/api/temps":
+            # 0.1.1: temperatures can be corrected at any time (also during a run:
+            # a running run keeps the values it was planned with)
+            b = self._obj(body)
+            values = {k: b[k] for k in ("cold", "fixed", "warm_measured") if k in b}
+            cfg = self.store.save_temps(values)
+            return 200, {"config": cfg}
+        m = re.fullmatch(r"/api/runs/(\d+)/measure", path)
+        if m and method == "POST":
+            b = self._obj(body)
+            return 200, self.engine.measure_run(int(m.group(1)), b.get("kg"), b.get("temp_c"))
         m = re.fullmatch(r"/api/strands/(\w+)/reset", path)
         if m and method == "POST":
             self._idle()
@@ -156,6 +168,10 @@ class App:
     def _entities(self, query: dict) -> list[dict]:
         wanted = {d for d in ",".join(query.get("domain") or []).split(",") if d} or ENTITY_DOMAINS
         wanted &= ENTITY_DOMAINS
+        try:
+            meta = self.ha.entity_meta(wanted)
+        except (HAError, AttributeError):
+            meta = {}
         out = []
         for st in self.ha.states():
             eid = st.get("entity_id", "")
@@ -164,6 +180,9 @@ class App:
             attrs = st.get("attributes") or {}
             out.append({"entity_id": eid, "name": attrs.get("friendly_name") or eid,
                         "state": st.get("state"), "unit": attrs.get("unit_of_measurement"),
+                        "area": (meta.get(eid) or {}).get("area") or "",
+                        "device": (meta.get(eid) or {}).get("device") or "",
+                        "device_id": (meta.get(eid) or {}).get("device_id") or "",
                         "hcu": hcu_timer_for(st) is not None
                         and attrs.get("functional_channel_type") == "WATERING_ACTUATOR_CHANNEL"})
         return sorted(out, key=lambda e: e["entity_id"])

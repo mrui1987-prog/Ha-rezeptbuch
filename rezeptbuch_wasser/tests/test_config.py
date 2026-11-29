@@ -19,7 +19,7 @@ def test_defaults_are_valid_and_calc_only():
     cfg = validate_config({})
     assert cfg["mode"] == "calc_only"
     assert cfg["limits"]["max_volume_l"] == 30.0
-    assert cfg["limits"]["buffer_pct"] == 5.0 and cfg["limits"]["buffer_min_s"] == 10.0
+    assert cfg["limits"]["buffer_pct"] == 5.0 and cfg["limits"]["buffer_min_s"] == 15.0
     assert cfg["limits"]["two_stage_min_l"] == 5.0 and cfg["limits"]["avg_runs"] == 5
 
 

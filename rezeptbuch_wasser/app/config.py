@@ -20,9 +20,9 @@ SECONDS_PLACEHOLDER = "{seconds}"
 DEFAULT_LIMITS = {
     "max_volume_l": 30.0,     # WD-1: fixed maximum per run
     "buffer_pct": 5.0,        # WD-1: close deadline = time + 5 %
-    "buffer_min_s": 10.0,     # WD-1: ... but at least 10 s
+    "buffer_min_s": 15.0,     # WD-1: ... but at least 15 s (HA reports the close ≈ 6–7 s late, 0.1.1)
     "stage1_share": 0.8,      # two-stage run, stage 1 = 80 % of the time
-    "pause_min_s": 10.0,      # minimum measuring pause
+    "pause_min_s": 5.0,       # minimum measuring pause (0.1.1: the counter report decides)
     "pause_timeout_s": 60.0,  # time limit for the final counter value
     "two_stage_min_l": 5.0,   # T3: two stages from 5 l
     "cup_hint_l": 1.0,        # T4: below 1 l use the measuring cup
@@ -46,14 +46,23 @@ DEFAULT_CONFIG = {
         "timer": None,         # {"service": "domain.service", "data": {...}} with "{seconds}"
     },
     "temps": {"cold": 12.0, "fixed": 40.0},
-    "warm_source": {"type": "instant", "setpoint": 45.0, "power_kw": 18.0, "temp": 60.0},
+    # measured: warm water measured at the outlet (°C); when set it replaces the
+    # setpoint/power estimate (0.1.1, Michael 29.11.: "Soll" vs. measured value)
+    "warm_source": {"type": "instant", "setpoint": 45.0, "power_kw": 18.0, "temp": 60.0,
+                    "measured": None},
     "limits": copy.deepcopy(DEFAULT_LIMITS),
 }
 
+# offset_l: counter shows this much more than the scale per opening (scale =
+# counter × factor − offset). preflow_l: warm preflow with a cold pipe;
+# preflow_hot_l: directly after a warm run; cooldown_min: time until the pipe
+# counts as cold again (0 = always preflow_l). 0.1.1
+_STRAND_BASE = {"dead_s": 0.0, "preflow_l": 0.0, "offset_l": 0.0,
+                "preflow_hot_l": 0.0, "cooldown_min": 0.0}
 DEFAULT_STRANDS = {
-    "cold": {"flow_lpm": 20.0, "dead_s": 0.0, "factor": 0.976, "preflow_l": 0.0},
-    "warm": {"flow_lpm": 10.0, "dead_s": 0.0, "factor": 1.0, "preflow_l": 0.0},
-    "fixed": {"flow_lpm": 20.0, "dead_s": 0.0, "factor": 0.976, "preflow_l": 0.0},
+    "cold": {**_STRAND_BASE, "flow_lpm": 20.0, "factor": 0.976},
+    "warm": {**_STRAND_BASE, "flow_lpm": 10.0, "factor": 1.0},
+    "fixed": {**_STRAND_BASE, "flow_lpm": 20.0, "factor": 0.976},
 }
 
 # Plausible ranges (min, max) – values outside are rejected.
@@ -79,6 +88,9 @@ STRAND_RANGES = {
     "dead_s": (-5.0, 30.0),
     "factor": (0.5, 1.5),
     "preflow_l": (0.0, 10.0),
+    "offset_l": (0.0, 2.0),
+    "preflow_hot_l": (0.0, 10.0),
+    "cooldown_min": (0.0, 1440.0),
 }
 
 
@@ -179,6 +191,10 @@ def validate_config(raw: dict) -> dict:
     ws["setpoint"] = _number(ws.get("setpoint"), "warm_source.setpoint", 20.0, 95.0)
     ws["power_kw"] = _number(ws.get("power_kw"), "warm_source.power_kw", 1.0, 50.0)
     ws["temp"] = _number(ws.get("temp"), "warm_source.temp", 20.0, 95.0)
+    if ws.get("measured") in (None, ""):
+        ws["measured"] = None
+    else:
+        ws["measured"] = _number(ws.get("measured"), "warm_source.measured", 10.0, 95.0)
     limits = cfg["limits"]
     for key, (lo, hi) in LIMIT_RANGES.items():
         limits[key] = _number(limits.get(key), f"limits.{key}", lo, hi,
