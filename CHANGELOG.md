@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.45 – Scannen: lange Modus-Beschriftungen werden nicht mehr abgeschnitten
+
+Befund Claude 29.11.2026 (Browserprüfung, schmale Ansicht): „Bruch/Verderb“ und „Eigenverbrauch“ auf den Modus-Kacheln wurden abgeschnitten. Jetzt Umbruch im Wort erlaubt. Keine Migration.
+
 ## 0.10.44 – Waage 2 (Station 2) einrichten
 
 Befund Claude 29.11.2026 (Browserprüfung), Freigabe Michael 19:08: Station 2 stand seit Migration 0001 auf „inaktiv“, im Admin gab es keinen Weg, sie einzuschalten. Neu: Admin → Waagen, je Waage die Taste „Station einrichten (aktivieren)“ bzw. „Station abschalten“ (mit PIN); `PATCH /api/v1/admin/stations/{n}` mit `{"active": true|false}`. Wirkt sofort (Stationsliste wird neu gelesen). Keine Migration.
