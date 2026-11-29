@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.46 – Neue Add-on-Option „Admin ohne PIN (nur Prüfphase)“
+
+Wunsch Michael 29.11.2026, 20:21 (spart die Neuanmeldung nach jedem Update): Option `admin_pin_aus` (Vorgabe **aus**). Ist sie an, gelten alle Admin-Aufrufe ohne Anmeldung; `GET /api/v1/system/info` meldet `admin_pin_off`. Bewusst nur in der Prüfphase – vor dem Echtbetrieb ausschalten (Modul 14). Ohne die Option ändert sich nichts. Keine Migration.
+
 ## 0.10.45 – Scannen: lange Modus-Beschriftungen werden nicht mehr abgeschnitten
 
 Befund Claude 29.11.2026 (Browserprüfung, schmale Ansicht): „Bruch/Verderb“ und „Eigenverbrauch“ auf den Modus-Kacheln wurden abgeschnitten. Jetzt Umbruch im Wort erlaubt. Keine Migration.

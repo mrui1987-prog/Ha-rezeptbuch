@@ -2,6 +2,9 @@ configuration:
   admin_timeout_minutes:
     name: Admin-Sitzung (Minuten)
     description: Nach dieser Zeit ohne Eingabe wird der Admin-Bereich automatisch verlassen.
+  admin_pin_aus:
+    name: Admin ohne PIN (nur Prüfphase)
+    description: Wenn an, ist der Admin-Bereich ohne PIN erreichbar. Nur zum Testen; vor dem Echtbetrieb wieder ausschalten (Modul 14). Vorgabe aus.
   log_level:
     name: Protokollstufe
     description: Wie ausführlich das Add-on protokolliert.

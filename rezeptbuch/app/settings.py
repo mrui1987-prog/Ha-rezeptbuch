@@ -51,3 +51,10 @@ def admin_timeout_minutes(options: dict | None = None) -> int:
                        value, DEFAULT_ADMIN_TIMEOUT_MINUTES)
         return DEFAULT_ADMIN_TIMEOUT_MINUTES
     return value
+
+
+def admin_pin_off(options: dict | None = None) -> bool:
+    """Add-on-Option ``admin_pin_aus``: True = Admin-Bereich ohne PIN. Vorgabe False (PIN gilt)."""
+    if options is None:
+        options = load_options()
+    return options.get("admin_pin_aus", False) is True

@@ -39,7 +39,7 @@ from .recipes.router import router as recipes_router
 from .scales.router import router as scales_router
 from .stocktake.router import router as stocktake_router
 from .scales.service import ScaleService
-from .settings import admin_timeout_minutes, load_options
+from .settings import admin_pin_off, admin_timeout_minutes, load_options
 from .web.router import router as web_router, start_page
 
 logger = logging.getLogger("rezeptbuch")
@@ -54,7 +54,8 @@ async def lifespan(app: FastAPI):
     app.state.db = None          # Verbindung nur für Start und Tests; Anfragen nutzen deps.get_db
     app.state.db_path = None
     app.state.db_error = None
-    app.state.sessions = AdminSessions(timeout_minutes=admin_timeout_minutes(load_options()))
+    app.state.sessions = AdminSessions(timeout_minutes=admin_timeout_minutes(load_options()),
+                                          pin_off=admin_pin_off(load_options()))
     try:
         app.state.db = init_database()
         app.state.db_path = default_db_path()

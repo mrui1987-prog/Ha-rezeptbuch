@@ -22,6 +22,7 @@ def system_info(request: Request, db: sqlite3.Connection = Depends(get_db)):
         "version": __version__,
         "pin_is_default": is_default_pin(db),
         "admin_timeout_minutes": round(sessions.timeout_seconds / 60) if sessions else None,
+        "admin_pin_off": bool(sessions and sessions.pin_off),
     }
 
 

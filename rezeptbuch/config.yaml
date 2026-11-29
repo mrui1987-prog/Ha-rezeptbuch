@@ -1,5 +1,5 @@
 name: HA-Rezeptbuch
-version: "0.10.45"
+version: "0.10.46"
 slug: rezeptbuch
 description: Rezeptverwaltung, Produktionsliste und Wiegeablauf für kleine Bäckereien
 url: https://github.com/mrui1987-prog/ha-rezeptbuch
@@ -18,10 +18,12 @@ services:
   - mqtt:need
 options:
   admin_timeout_minutes: 5
+  admin_pin_aus: false
   log_level: info
   weather_entity: weather.forecast_home
 schema:
   admin_timeout_minutes: int(1,60)
+  admin_pin_aus: bool?
   log_level: list(debug|info|warning|error)
   weather_entity: str?
   reader_url: str?

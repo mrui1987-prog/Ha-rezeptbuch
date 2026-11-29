@@ -208,3 +208,16 @@ def test_load_options(tmp_path, monkeypatch):
     assert settings.load_options(path) == {}
     monkeypatch.setenv("REZEPTBUCH_OPTIONS", str(path))
     assert settings.options_path() == path
+
+
+def test_pin_off_option_opens_sessions():
+    """admin_pin_aus: Admin-Bereich ohne PIN (nur Prüfphase); Vorgabe aus."""
+    assert settings.admin_pin_off({}) is False
+    assert settings.admin_pin_off({"admin_pin_aus": "ja"}) is False
+    assert settings.admin_pin_off({"admin_pin_aus": True}) is True
+    from app.auth.sessions import AdminSessions
+    closed = AdminSessions(timeout_minutes=5)
+    assert closed.is_valid(None) is False
+    opened = AdminSessions(timeout_minutes=5, pin_off=True)
+    assert opened.is_valid(None) is True
+    opened.require(None)

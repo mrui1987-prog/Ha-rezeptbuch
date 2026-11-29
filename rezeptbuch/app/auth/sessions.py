@@ -30,7 +30,9 @@ class AdminSessions:
         max_attempts: int = MAX_ATTEMPTS,
         lockout_minutes: int = LOCKOUT_MINUTES,
         clock: Callable[[], float] = time.monotonic,
+        pin_off: bool = False,
     ):
+        self.pin_off = pin_off   # Add-on-Option admin_pin_aus: Admin-Bereich ohne PIN (nur für die Prüfphase)
         self.timeout_seconds = timeout_minutes * 60
         self.max_attempts = max_attempts
         self.lockout_seconds = lockout_minutes * 60
@@ -107,6 +109,8 @@ class AdminSessions:
         Für die Sitzungsprüfung der Admin-Seiten beim Öffnen und beim Reiterwechsel
         (Modul 06 Teil C2, docs/berechnung.md 17.14): Das Prüfen allein zählt nicht als Tätigkeit.
         """
+        if self.pin_off:
+            return True
         if not token:
             return False
         with self._lock:
@@ -115,6 +119,8 @@ class AdminSessions:
 
     def require(self, token: str | None) -> None:
         """Wie ``validate``, löst bei ungültiger Sitzung aber den Fehler 401 aus."""
+        if self.pin_off:
+            return
         if not self.validate(token):
             raise NotAuthenticatedError("Nicht angemeldet oder Sitzung abgelaufen.", code="not_logged_in")
 
