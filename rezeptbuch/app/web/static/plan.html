@@ -621,7 +621,7 @@
       } catch (e) {
         if (e.code === "existing_orders") {
           const r = await RB.dialog({ title: "Schon angelegt", text: e.message, buttons: [
-            { label: "Zurück", value: null }, { label: "Nur Unterschied dazu", value: "delta" },
+            { label: "Zurück", value: null }, { label: "Zusatzauftrag anlegen", value: "delta" },
             { label: "Ersetzen", value: "replace", kind: "primary" }] });
           if (r) await doCommit(r);
         } else fail(e);
