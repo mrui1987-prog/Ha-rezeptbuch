@@ -1,3 +1,3 @@
 """HA-Rezeptbuch – Add-on 1 (Rezeptserver)."""
 
-__version__ = "0.10.40"
+__version__ = "0.10.41"

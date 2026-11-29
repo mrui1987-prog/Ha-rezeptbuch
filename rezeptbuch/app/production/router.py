@@ -41,8 +41,8 @@ def _batch_event(runner: ProductionRunner, data: dict, event: str) -> dict:
 # -- Aufträge -----------------------------------------------------------------------
 
 @router.get("/orders")
-def list_orders(date: str | None = None, db: sqlite3.Connection = Depends(get_db)):
-    return orders.list_orders(db, date)
+def list_orders(date: str | None = None, weighed: bool = False, db: sqlite3.Connection = Depends(get_db)):
+    return orders.list_orders(db, date, weighed)
 
 
 @router.post("/orders", status_code=201)

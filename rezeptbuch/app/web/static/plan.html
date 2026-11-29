@@ -554,7 +554,7 @@
         const tr = el("tr");
         tr.appendChild(el("td", s.register_no + " " + s.name));
         tr.appendChild(el("td", dayName(s.date) + " · A" + s.order_no));
-        tr.appendChild(el("td", s.quantity_text));
+        tr.appendChild(el("td", s.whole_text || s.quantity_text));   // Stück/Ganze (B-0.10.39-1)
         tr.appendChild(el("td", e.kind === "carry" ? "Übertrag" : g(s.amount_g), "r"));
         t.appendChild(tr);
       });

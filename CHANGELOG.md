@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.10.41 – Stationswahl, Stück/Ganze vor dem Planen und an der Station, Chargen nach dem Wiegetag
+
+Befunde aus der Praxisprüfung Michael 29.11.2026, 06:59–07:20; Entscheidung 08:31 („Früher starten bleibt erlaubt, Vorschlag angenommen“):
+
+- **B-0.10.40-1/-2 Stationswahl:** „⌂ Stationswahl“ (Admin, Rezepte, Berechnung, Planer, Waagen, Ablauf) und „Zurück“ im Wareneingang öffnen die Startseite mit `?wahl=1`, also die **Auswahl**. Bisher leitete die Startseite sofort zur gemerkten Station weiter.
+- **B-0.10.39-1 (a) Jetzt planen:** Ausgeklappte Aufträge zeigen je Artikel schon vor „Aufträge anlegen“ Stück bzw. „n Stück = m Ganze à k (… übrig)“. Die Vorschau liefert dazu `whole_text` je Quelle.
+- **B-0.10.39-1 (b) / B-0.10.40-3 Station:** Die Station lädt neben den Aufträgen von heute auch Aufträge anderer Tage, von denen **heute gewogen** wurde (`GET /api/v1/orders?date=…&weighed=1`, Wiegetag aus der Chargennummer). Damit zeigt die **Übersicht** auch bei einem früher gestarteten Auftrag die Artikel mit Stück/Ganzen, und **„Chargen“** listet nach dem **tatsächlichen Wiegetag** (ein Montags-Teig, am Sonntag gewogen, steht am Sonntag). Läuft ein Teig eines anderen Tages (z. B. über Mitternacht), wird sein Auftrag nachgeladen. „Start“ nimmt weiterhin nur Aufträge von heute.
+- Keine Migration.
+
 ## 0.10.40 – Admin: „⌂ Stationswahl“, Verschieben/Kopieren oben; Station: „Nullen“ bei Strichen
 
 Befunde Michael 28.11.2026, 03:24:

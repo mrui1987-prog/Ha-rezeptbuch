@@ -276,11 +276,20 @@ def get_order(conn: sqlite3.Connection, order_id: int) -> dict:
     return data
 
 
-def list_orders(conn: sqlite3.Connection, planned_date: str | None = None) -> dict:
-    """Produktionsliste eines Tages (Vorgabe heute): offen, in Arbeit, fertig, abgebrochen."""
+def list_orders(conn: sqlite3.Connection, planned_date: str | None = None, weighed: bool = False) -> dict:
+    """Produktionsliste eines Tages (Vorgabe heute): offen, in Arbeit, fertig, abgebrochen.
+
+    ``weighed``: zusätzlich Aufträge anderer Tage, von denen an diesem Tag ein Teig gewogen wurde (Befund
+    B-0.10.40-3, Michael 29.11.2026, 08:31: früher starten bleibt erlaubt, die Charge zählt nach dem
+    tatsächlichen Wiegetag). Der Wiegetag steht in der Chargennummer (JJJJMMTT-nnn, Ortszeit)."""
     day = check_date(planned_date, "date") or local_today()
-    rows = conn.execute(_ORDER_SELECT + "WHERE o.planned_date = ? "
-                        "ORDER BY o.list_position, o.parent_order_id IS NOT NULL, o.id", (day,)).fetchall()
+    where = "WHERE o.planned_date = ? "
+    args: list = [day]
+    if weighed:
+        where = "WHERE (o.planned_date = ? OR o.id IN (SELECT order_id FROM batch WHERE batch_no LIKE ?)) "
+        args.append(day.replace("-", "") + "-%")
+    rows = conn.execute(_ORDER_SELECT + where +
+                        "ORDER BY o.list_position, o.parent_order_id IS NOT NULL, o.id", args).fetchall()
     batches = _batches_by_order(conn, [r["id"] for r in rows])
     arts = articles_by_order(conn, [r["id"] for r in rows])
     return {"date": day, "orders": [_order_dict(conn, r, batches.get(r["id"], {}), arts.get(r["id"])) for r in rows]}

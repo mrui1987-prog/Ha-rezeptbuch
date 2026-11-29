@@ -43,6 +43,20 @@ def test_create_order_and_list(conn, recipes):
     assert orders.list_orders(conn, "2026-11-21")["orders"] == []
 
 
+def test_list_orders_weighed_counts_by_weigh_day(conn, recipes, runner):
+    """B-0.10.40-3 (Michael 29.11.2026, 08:31): Auftrag für morgen darf heute gestartet werden; mit ``weighed``
+    erscheint er in der Liste von heute (Chargen nach dem Wiegetag), ohne ``weighed`` nur an seinem Tag."""
+    tomorrow = orders.create_order(conn, total(recipes["brot"], 1620, planned_date="2026-11-21"))
+    other = orders.create_order(conn, total(recipes["brot"], 1620, planned_date="2026-11-22"))
+    start(conn, runner, tomorrow["id"])
+    assert orders.list_orders(conn, TODAY)["orders"] == []
+    listed = orders.list_orders(conn, TODAY, weighed=True)["orders"]
+    assert [o["id"] for o in listed] == [tomorrow["id"]]
+    assert listed[0]["doughs"][0]["batch"]["batch_no"].startswith("20261120-")
+    assert [o["id"] for o in orders.list_orders(conn, "2026-11-21", weighed=True)["orders"]] == [tomorrow["id"]]
+    assert other["id"] not in [o["id"] for o in orders.list_orders(conn, TODAY, weighed=True)["orders"]]
+
+
 def test_create_order_with_pieces_factor_and_split(conn, recipes):
     misch = recipes["misch"]
     factor = orders.create_order(conn, {"recipe_id": misch, "basis_type": "factor", "factor": "1,5",

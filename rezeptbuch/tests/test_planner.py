@@ -310,6 +310,10 @@ def test_pieces_and_wholes_in_orders(conn, world):
     assert pieces_info("60 Stück", None) == {"pieces": 60, "per_whole": None, "wholes": None, "whole_text": None}
     example_plan(conn, world)
     run = plan.create_run(conn, {"dates": [FR]})
+    # B-0.10.39-1: Stück/Ganze schon in „Jetzt planen“ vor dem Anlegen
+    srcs = [s for d in run["days"] for b in d["recipes"] for e in b["entries"] for s in e["sources"]]
+    assert next(s for s in srcs if s["name"] == "Kirschstreusel")["whole_text"].endswith("Ganze à 12 (4 Stück übrig)")
+    assert next(s for s in srcs if s["name"] == "Kirsch-Nusstasche")["whole_text"] is None
     res = plan.commit_run(conn, run["id"], {})
     orders = list_orders(conn, FR)["orders"]
     arts = [a for o in orders if o["id"] in res["created"] for a in o["articles"]]

@@ -145,7 +145,7 @@
     window.scrollTo(0, 0); }  // neue Ansicht beginnt oben (Wunsch Michael 23.11.2026, 10:50)
   $("back").addEventListener("click", () => {
     stopCam();
-    if (S.back) S.back(); else location.href = RB.BASE;
+    if (S.back) S.back(); else location.href = RB.BASE + "?wahl=1";
   });
 
   async function ensurePin() {

@@ -282,6 +282,9 @@ def demand(conn: sqlite3.Connection, dates: list[str]) -> dict:
                     part["grams"] += grams
                     src = part["sources"].setdefault(pl["article_id"], {**art, "date": day, "order_no": pl["order_no"],
                                                                          "quantity_text": qtext,
+                                                                         # Stück/Ganze schon vor dem Anlegen (B-0.10.39-1)
+                                                                         "whole_text": pieces_info(
+                                                                             qtext, pl["pieces_per_whole"])["whole_text"],
                                                                          "grams": Fraction(0)})
                     src["grams"] += grams
                 else:

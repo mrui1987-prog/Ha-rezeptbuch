@@ -362,7 +362,15 @@
         (b.status === "running" || b.status === "done" || (b.status === "paused" && b.pause_reason === "hand_scale")));
       S.mine = mine ? await RB.api("batches/" + mine.id) : null;
       if (S.mine && S.mine.scale && !S.weigh) S.weigh = S.mine.scale;
-      S.orders = (await RB.api("orders?date=" + today())).orders || [];
+      // auch Aufträge anderer Tage, von denen heute gewogen wurde (B-0.10.40-3: früher starten erlaubt,
+      // Charge zählt nach dem Wiegetag)
+      const orders = (await RB.api("orders?date=" + today() + "&weighed=1")).orders || [];
+      // laufender Teig eines anderen Tages (z. B. über Mitternacht): Auftrag nachladen, damit die Übersicht
+      // die Artikel zeigt (B-0.10.39-1)
+      if (S.mine && !orders.some((o) => o.id === S.mine.order_id)) {
+        try { orders.push(await RB.api("orders/" + S.mine.order_id)); } catch (e) { /* ohne Artikel weiter */ }
+      }
+      S.orders = orders;
     } catch (err) { /* Meldeleiste zeigt den Fehler */ }
     finally {
       loading = false;
@@ -484,7 +492,7 @@
   });
 
   function nextOrder() {
-    const open = S.orders.filter((o) => (o.status === "open" || o.status === "in_progress") &&
+    const open = S.orders.filter((o) => o.planned_date === today() && (o.status === "open" || o.status === "in_progress") &&
       (!o.fixed_station || o.fixed_station === ST) && o.doughs.some((d) => !d.batch));
     open.sort((a, b) => (a.list_position || 0) - (b.list_position || 0));
     if (!open.length) return null;
@@ -885,7 +893,10 @@
     main.appendChild(el("h2", "Chargen von heute an Waage " + ST + " (nur lesen)", "view"));
     const rows = [];
     S.orders.forEach((o) => o.doughs.forEach((d) => {
-      if (d.batch && d.batch.owner_station === ST) rows.push({ o: o, d: d });
+      // nach dem tatsächlichen Wiegetag aus der Chargennummer (B-0.10.40-3, Michael 29.11.2026, 08:31)
+      if (d.batch && d.batch.owner_station === ST && String(d.batch.batch_no).startsWith(today().replace(/-/g, "") + "-")) {
+        rows.push({ o: o, d: d });
+      }
     }));
     if (!rows.length) { main.appendChild(el("div", "Heute noch keine Chargen an dieser Waage.", "item-sub")); return null; }
     const t = el("table", null, "list");
