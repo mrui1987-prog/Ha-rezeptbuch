@@ -1389,7 +1389,8 @@ function fillForm() {
   $("f-register").value = item && item.register_no ? String(item.register_no) : "";
   $("f-deposit").checked = Boolean(item && item.is_deposit);
   $("f-register-hint").textContent = item && item.register_hint ? item.register_hint
-    : item && item.register_name ? "Kasse: " + item.register_name : "";
+    : item && item.register_name ? "Kasse: " + item.register_name
+    : item && item.register_no ? "⚠ Kassennummer " + item.register_no + " steht nicht in der Artikelliste der Kasse." : "";
   $("f-ref-info").textContent = item && item.stock_ref ? "Rohstoff + Handelsware: der Bestand steht beim Rohstoff Nr. " + item.stock_ref.number
     + " " + item.stock_ref.name + " (1 Stück = " + item.piece_g + " g). Kassenverkäufe buchen dort ab." : "";
   show("form-move", Boolean(item) && !item.archived);
