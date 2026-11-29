@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.43 – Startseite: Kacheln der Stationswahl brechen auf schmalen Bildschirmen um
+
+Befund Claude 29.11.2026 (Browserprüfung): Auf schmalen Bildschirmen (Handy hochkant) liefen die vier Kacheln (Waage 1, Waage 2, Scannen, Wareneingang) links aus dem Bild. Jetzt `flex-wrap` und zentriert. Keine Migration.
+
 ## 0.10.42 – Herausnehmen kleiner Mengen gilt nicht mehr als Taste an der Waage
 
 Befund B-0.10.41-1 (Michael 29.11.2026, 09:39, Teig 20261129-002; Umsetzung 13:37 „Dann los, danach auf Main und in HA“):
