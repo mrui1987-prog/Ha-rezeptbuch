@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        addon: [rezeptbuch, rezeptbuch_waage, rezeptbuch_leser]
+        addon: [rezeptbuch, rezeptbuch_waage, rezeptbuch_leser, rezeptbuch_wasser]
     defaults:
       run:
         working-directory: ${{ matrix.addon }}
@@ -53,6 +53,44 @@ jobs:
           d = json.loads(c.getresponse().read())
           assert d['status'] == 'unlesbar' and d['daten']['schema'] == 2, d
           print('Lesen im Container:', d['status'], d['addon_version'])
+          "
+
+  # Probebau Add-on 4 (Wasserdosierung, T9): Bau mit Selbsttest, danach die Seite und
+  # /api/info über HTTP im Container (Datenbank im Speicher, kein Home Assistant nötig).
+  build-wasser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Bauen
+        run: |
+          BASE=$(python3 -c "import yaml;print(yaml.safe_load(open('rezeptbuch_wasser/build.yaml'))['build_from']['${{ matrix.arch }}'])")
+          PLATFORM=$([ "${{ matrix.arch }}" = aarch64 ] && echo linux/arm64 || echo linux/amd64)
+          echo "PLATFORM=$PLATFORM" >> "$GITHUB_ENV"
+          docker buildx build --platform "$PLATFORM" --build-arg BUILD_FROM="$BASE" --load -t wasser:test rezeptbuch_wasser
+      - name: Im Container aufrufen
+        run: |
+          docker run --rm --platform "$PLATFORM" --entrypoint python3 wasser:test -c "
+          import json, threading, http.client
+          from app.store import Store
+          from app.engine import Engine
+          from app.server import App, make_server
+          store = Store(':memory:')
+          app = App(store, Engine(store, None), None, peers={'127.0.0.1'})
+          s = make_server(app, host='127.0.0.1', port=0)
+          threading.Thread(target=s.serve_forever, daemon=True).start()
+          c = http.client.HTTPConnection('127.0.0.1', s.server_address[1], timeout=30)
+          c.request('GET', '/api/info')
+          d = json.loads(c.getresponse().read())
+          assert d['version'] and d['mode'] == 'calc_only', d
+          c.request('GET', '/')
+          assert b'static/app.js' in c.getresponse().read()
+          print('Wasser im Container:', d['version'])
           "
 
   tools-kennzeichnungspass:

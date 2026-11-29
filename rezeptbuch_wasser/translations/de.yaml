@@ -1,0 +1,7 @@
+configuration:
+  language:
+    name: "Sprache der Oberfläche (Standard de)"
+    description: "de = Deutsch, en = Englisch. Alles Weitere wird in der App eingerichtet."
+  log_level:
+    name: "Protokollstufe (Standard info)"
+    description: "debug zeigt zusätzlich jede Abfrage an Home Assistant."

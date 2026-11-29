@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wasserdosierung</title>
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<header>
+  <h1 data-t="app_title">Wasserdosierung</h1>
+  <span id="version"></span>
+</header>
+
+<section id="statusbar">
+  <div><span data-t="status_label">Zustand</span>: <strong id="state">…</strong> <span id="state-detail"></span></div>
+  <div id="state-message"></div>
+  <div class="row">
+    <button id="btn-stop" class="danger" data-t="btn_stop">STOPP</button>
+    <button id="btn-ack" class="primary hidden" data-t="btn_ack">Weiter</button>
+    <button id="btn-unlock" class="hidden" data-t="btn_unlock">Entsperren</button>
+  </div>
+  <div id="last"></div>
+</section>
+
+<div id="banner" class="banner hidden"></div>
+
+<nav>
+  <button data-tab="dose" class="active" data-t="tab_dose">Dosieren</button>
+  <button data-tab="probe" data-t="tab_probe">Probelauf</button>
+  <button data-tab="runs" data-t="tab_runs">Läufe</button>
+  <button data-tab="setup" data-t="tab_setup">Einrichtung</button>
+</nav>
+
+<main>
+  <section id="tab-dose" class="tab">
+    <label><span data-t="volume_l">Wassermenge (l)</span><input id="dose-volume" type="number" step="0.01" min="0" inputmode="decimal"></label>
+    <label id="dose-target-wrap"><span data-t="target_c">Zieltemperatur (°C)</span><input id="dose-target" type="number" step="0.1" inputmode="decimal"></label>
+    <button id="btn-plan" data-t="btn_calc">Berechnen</button>
+    <div id="plan"></div>
+    <div class="row">
+      <button id="btn-run" class="primary hidden" data-t="btn_start">Start</button>
+    </div>
+    <div id="manual-box" class="hidden">
+      <h3 data-t="manual_title">Handwert ohne Ventil</h3>
+      <label><span data-t="probe_strand">Wasserstrang</span><select id="manual-strand"></select></label>
+      <label><span data-t="manual_seconds">Hahn offen (s)</span><input id="manual-seconds" type="number" step="0.1" min="0"></label>
+      <label><span data-t="manual_kg">Gewogen (kg)</span><input id="manual-kg" type="number" step="0.001" min="0"></label>
+      <button id="btn-manual" data-t="btn_save">Speichern</button>
+    </div>
+  </section>
+
+  <section id="tab-probe" class="tab hidden">
+    <label><span data-t="probe_strand">Wasserstrang</span><select id="probe-strand"></select></label>
+    <label><span data-t="probe_seconds">Laufzeit (s)</span><input id="probe-seconds" type="number" step="0.1" min="1" value="10"></label>
+    <div class="row">
+      <button class="quick" data-sec="10">10 s</button>
+      <button class="quick" data-sec="20">20 s</button>
+      <button class="quick" data-sec="30">30 s</button>
+    </div>
+    <p class="hint" data-t="probe_hint"></p>
+    <button id="btn-probe" class="primary" data-t="btn_start">Start</button>
+    <h3 data-t="calib_title">Kalibrierung je Strang</h3>
+    <div id="strands"></div>
+  </section>
+
+  <section id="tab-runs" class="tab hidden">
+    <div id="runs"></div>
+  </section>
+
+  <section id="tab-setup" class="tab hidden">
+    <div class="wizard" data-step="0">
+      <h3 data-t="setup_mode">1. Betriebsart</h3>
+      <div id="mode-choices"></div>
+    </div>
+    <div class="wizard hidden" data-step="1">
+      <h3 data-t="setup_device">2. Ventil und Zähler</h3>
+      <label><span data-t="f_valve"></span><select id="f-valve"></select></label>
+      <label><span data-t="f_counter"></span><select id="f-counter"></select></label>
+      <label><span data-t="f_flow_sensor"></span><select id="f-flow_sensor"></select></label>
+      <label><span data-t="f_connection"></span><select id="f-connection"></select></label>
+      <label><span data-t="f_duty_cycle"></span><select id="f-duty_cycle"></select></label>
+      <label><span data-t="f_timer"></span>
+        <select id="f-timer-kind">
+          <option value="none" data-t="timer_none"></option>
+          <option value="hcu" data-t="timer_hcu"></option>
+          <option value="custom" data-t="timer_custom"></option>
+        </select></label>
+      <label id="f-timer-json-wrap" class="hidden"><span data-t="f_timer_json"></span><textarea id="f-timer-json" rows="7"></textarea></label>
+    </div>
+    <div class="wizard hidden" data-step="2">
+      <h3 data-t="setup_temps">3. Temperaturen</h3>
+      <label><span data-t="f_cold"></span><input id="f-cold" type="number" step="0.1"></label>
+      <label class="for-fixed"><span data-t="f_fixed"></span><input id="f-fixed" type="number" step="0.1"></label>
+      <div class="for-mixed">
+        <label><span data-t="f_warm_type"></span>
+          <select id="f-warm-type"><option value="instant" data-t="warm_instant"></option><option value="tank" data-t="warm_tank"></option></select></label>
+        <label class="for-instant"><span data-t="f_setpoint"></span><input id="f-setpoint" type="number" step="0.5"></label>
+        <label class="for-instant"><span data-t="f_power"></span><input id="f-power" type="number" step="0.1"></label>
+        <label class="for-tank"><span data-t="f_tank_temp"></span><input id="f-tank" type="number" step="0.5"></label>
+      </div>
+    </div>
+    <div class="wizard hidden" data-step="3">
+      <h3 data-t="setup_limits">5. Grenzen</h3>
+      <div id="limits"></div>
+    </div>
+    <div class="row">
+      <button id="wiz-back" data-t="btn_back">Zurück</button>
+      <button id="wiz-next" data-t="btn_next">Weiter</button>
+      <button id="wiz-save" class="primary hidden" data-t="btn_save">Speichern</button>
+    </div>
+    <hr>
+    <div class="row">
+      <button id="btn-export" data-t="btn_export">Exportieren</button>
+      <label class="filebtn"><span data-t="btn_import">Importieren</span><input id="import-file" type="file" accept="application/json,.json"></label>
+    </div>
+  </section>
+</main>
+<div id="toast" class="hidden"></div>
+<script src="static/app.js"></script>
+</body>
+</html>

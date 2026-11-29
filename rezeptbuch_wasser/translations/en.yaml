@@ -1,0 +1,7 @@
+configuration:
+  language:
+    name: "Language of the interface (default de)"
+    description: "de = German, en = English. Everything else is set up in the app."
+  log_level:
+    name: "Log level (default info)"
+    description: "debug also shows every request to Home Assistant."

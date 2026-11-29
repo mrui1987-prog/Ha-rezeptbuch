@@ -1,0 +1,23 @@
+name: HA-Rezeptbuch Wasser
+version: "0.1.0"
+slug: rezeptbuch_wasser
+description: Dosiert Wasser nach Menge und Zieltemperatur über ein Ventil in Home Assistant (Stufe 1)
+url: https://github.com/mrui1987-prog/ha-rezeptbuch
+arch:
+  - aarch64
+  - amd64
+init: false
+# Oberfläche nur über Ingress (Port 8101 im internen Netz), kein offener Port.
+# Ventil und Zähler werden über die Home-Assistant-API gelesen und geschaltet.
+ingress: true
+ingress_port: 8101
+panel_icon: mdi:water-pump
+panel_title: Wasser
+homeassistant_api: true
+# Einrichtung (Betriebsart, Entitäten, Grenzen) in der App, hier nur die Sprache.
+options:
+  language: de
+  log_level: info
+schema:
+  language: list(de|en)
+  log_level: list(debug|info|warning|error)
