@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.47 – Planer: „← Admin“ führt wieder in den Admin
+
+Befund Michael 29.11.2026, 20:47: Aus Admin → Planer → „Planer öffnen“ landete „← Admin“ an der Stationswahl. Ursache: Die Startseiten-Vorgabe überschrieb den Admin-Rücksprung (Reihenfolge in `plan.html`). Jetzt steht der Rücksprung danach, mit vollem Pfad.
+
 ## 0.10.46 – Neue Add-on-Option „Admin ohne PIN (nur Prüfphase)“
 
 Wunsch Michael 29.11.2026, 20:21 (spart die Neuanmeldung nach jedem Update): Option `admin_pin_aus` (Vorgabe **aus**). Ist sie an, gelten alle Admin-Aufrufe ohne Anmeldung; `GET /api/v1/system/info` meldet `admin_pin_off`. Bewusst nur in der Prüfphase – vor dem Echtbetrieb ausschalten (Modul 14). Ohne die Option ändert sich nichts. Keine Migration.

@@ -142,12 +142,13 @@
   const embedded = /[?&]embedded=1/.test(location.search);
   if (embedded) document.body.classList.add("embedded");
   // Aus dem Admin geöffnet: Rücksprung dorthin (Michael 24.11.2026, 14:39)
-  if (/[?&]from=admin/.test(location.search)) { const h = $("home"); h.textContent = "← Admin"; h.href = "admin/planer"; }
   RB.notice.attach($("notice"));
   RB.onApiResult((err) => {
     if (err && err.status === 0) RB.notice.set("net", "grey", err.message); else RB.notice.clear("net");
   });
   $("home").href = RB.BASE;
+  // Aus dem Admin geöffnet: Rücksprung dorthin (Michael 24.11.2026, 14:39). Muss NACH der Vorgabe stehen (B-0.10.46-1).
+  if (/[?&]from=admin/.test(location.search)) { const h = $("home"); h.textContent = "← Admin"; h.href = RB.BASE + "admin/planer"; }
 
   const WD = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
   const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
