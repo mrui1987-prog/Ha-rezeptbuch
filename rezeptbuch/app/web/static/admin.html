@@ -919,6 +919,8 @@ async function loadInfo() {
   try {
     const info = await api("system/info");
     show("probe", info.pin_is_default === true);
+    // Option „Admin ohne PIN“ (Prüfphase): keine Anmeldung nötig; die anderen Admin-Seiten prüfen nur, dass eine Sitzung gemerkt ist
+    if (info.admin_pin_off === true && !token) setToken("ohne-pin");
   } catch (e) {
     show("probe", false);
     if (!token) showMsg("login-msg", e.message);

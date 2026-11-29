@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.49 – „Admin ohne PIN“ wirkt jetzt auch in der Oberfläche
+
+0.10.46 öffnete nur die Schnittstelle; die Admin-Seite zeigte weiter den PIN-Bildschirm, sobald die gemerkte Sitzung weg war (z. B. nach einem Update). Jetzt überspringt die Seite die Anmeldung, wenn `admin_pin_off` gemeldet wird. Ohne die Option unverändert.
+
 ## 0.10.48 – Sammelaktionen „Verschieben/Kopieren nach …“, Sonstige Artikel wie die anderen Reiter
 
 Befund Michael 29.11.2026, 20:52: Bei Hilfs- und Betriebsstoffen und Handelsware ließ sich bei Mehrfachauswahl nicht verschieben oder kopieren; „Sonstige“ hatte weder Mehrfachauswahl noch „Anlegen“.
