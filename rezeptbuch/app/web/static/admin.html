@@ -75,6 +75,7 @@
   tr.src-active td { background: #e8f5e9; }
   .filters { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; margin: .3rem 0 .6rem; }
   .filters select { max-width: 14rem; }
+  #list-table.no-tol .col-tol, #list-table.no-tol #th-tol { display: none; }
   #bulk-bar { background: #eef3fb; border: 1px solid #b9d3ee; border-radius: 6px; padding: .3rem .6rem; }
   #bulk-rows tr.skipped td { color: #8a1c13; }
   #bulk-rows tr.unchanged td { color: #777; }
@@ -205,7 +206,7 @@
 
       <div class="scroll">
         <table id="list-table">
-          <thead><tr><th class="sel"><input type="checkbox" id="sel-all" aria-label="alle angezeigten wählen"></th><th class="num">Nr.</th><th class="name">Name</th><th>Kurzname</th><th>Typ</th><th>Toleranz</th><th class="num">Bestand kg</th><th class="num">Meldewert kg</th><th class="num">€/kg</th><th>aktive Bezugsquelle</th></tr></thead>
+          <thead><tr><th class="sel"><input type="checkbox" id="sel-all" aria-label="alle angezeigten wählen"></th><th class="num">Nr.</th><th class="name">Name</th><th>Kurzname</th><th>Typ</th><th id="th-tol">Toleranz</th><th class="num" id="th-stock">Bestand kg</th><th class="num" id="th-alert">Meldewert kg</th><th class="num" id="th-price">€/kg</th><th>aktive Bezugsquelle</th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
       </div>
@@ -1116,7 +1117,7 @@ function renderRows() {
     cell(tr, it.display_name || "");
     const tc = cell(tr, typeLabel(it));
     if (it.register_hint) { tc.title = it.register_hint; tc.appendChild(document.createElement("br")); const sm = document.createElement("span"); sm.className = "small"; sm.textContent = it.register_hint; tc.appendChild(sm); }
-    cell(tr, toleranceText(it));
+    cell(tr, toleranceText(it), "col-tol");
     const st = cell(tr, cellQty(it, it.stock_g), "num");
     if (it.stock_g !== null && it.stock_g < 0) st.classList.add("stock-neg");
     if (it.stock_status === "alert") st.classList.add("stock-alert");
@@ -1231,7 +1232,7 @@ async function bulkMoveCopy(mode) {
   loadAllRaw();
   let text = ok + " " + (mode === "move" ? "verschoben" : "kopiert") + " nach „" + what + "“";
   if (ended) text += " (" + ended + " mit Gewichtswechsel: Bestand bitte neu zählen)";
-  if (bad.length) text += ". Nicht möglich: " + bad.join("; ");
+  if (bad.length) text += ". Nicht möglich: " + bad.map((b) => b.replace(/\.+$/, "")).join("; ");
   showMsg("list-msg", text + ".", bad.length ? "error" : "info");
 }
 
@@ -1337,6 +1338,11 @@ function fitBulkBar() {
 function setKind(kind) {
   listKind = KIND_WORD[kind] ? kind : "raw";
   if (typeof fitBulkBar === "function" && $("bulk-action")) fitBulkBar();
+  // Toleranz gibt es nur bei Rohstoffen; bei Hilfs- und Betriebsstoffen/Handelsware zählt in Verpackungseinheiten/Stück, nicht in kg
+  $("list-table").classList.toggle("no-tol", listKind !== "raw");
+  $("th-stock").textContent = listKind === "raw" ? "Bestand kg" : "Bestand";
+  $("th-alert").textContent = listKind === "raw" ? "Meldewert kg" : "Meldewert";
+  $("th-price").textContent = listKind === "raw" ? "€/kg" : listKind === "aid" ? "€ je VE" : "€ je Stück";
   show("f-ftype", listKind === "raw");
   $("btn-new").textContent = KIND_WORD[listKind][2];
   $("empty").textContent = "Keine " + KIND_WORD[listKind][1] + " gefunden.";
@@ -2417,7 +2423,7 @@ function renderOthers() {
     tr.appendChild(td);
     body.appendChild(tr);
   });
-  $("other-count").textContent = rows.length ? rows.length + " sonstige Artikel" : "Keine sonstigen Artikel.";
+  $("other-count").textContent = rows.length ? (rows.length === 1 ? "1 sonstiger Artikel" : rows.length + " sonstige Artikel") : "Keine sonstigen Artikel.";
   shownOthers = rows;
   updateOtherBulk();
 }
@@ -2464,13 +2470,15 @@ $("other-bulk-go").addEventListener("click", async () => {
   otherSel.clear();
   loadAllRaw();
   await loadOthers();
-  showMsg("other-msg", ok + " erledigt" + (bad.length ? ". Nicht möglich: " + bad.join("; ") : "") + ".", bad.length ? "error" : "info");
+  const where = (a === "move" || a === "copy") ? " – zu finden im Reiter „" + what + "“" : "";
+  showMsg("other-msg", ok + " Artikel erledigt" + where + (bad.length ? ". Nicht möglich: " + bad.map((b) => b.replace(/\.+$/, "")).join("; ") : "") + ".", bad.length ? "error" : "info");
 });
 
 // Neuer sonstiger Artikel von Hand (Michael 29.11.2026)
 $("other-new").addEventListener("click", async () => {
   if (!dealersCache.length) await loadDealers();
-  fillDealerSelect($("on-dealer"), "BÄKO / Standard");
+  fillDealerSelect($("on-dealer"), "Standard-Händler");
+  if (dealersCache.length) { $("on-dealer").remove(0); $("on-dealer").selectedIndex = 0; }   // erster Händler (BÄKO) vorgewählt, keine Doppelung
   ["on-no", "on-desc", "on-group", "on-unit"].forEach((id) => { $(id).value = ""; });
   showMsg("on-msg", "");
   show("on-panel", true);

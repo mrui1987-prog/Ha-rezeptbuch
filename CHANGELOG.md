@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.10.50 – Listen-Feinschliff (Prüfung Michael 29.11.2026)
+
+- Hilfs- und Betriebsstoffe/Handelsware: Spalte „Toleranz“ entfällt (gilt nur beim Wiegen von Rohstoffen); Spaltenköpfe ohne „kg“ („Bestand“, „Meldewert“, „€ je VE“/„€ je Stück“).
+- „Neuer sonstiger Artikel“: Händler-Auswahl ohne doppelten Eintrag, BÄKO vorgewählt.
+- Meldungen der Sammelaktionen: kein doppelter Punkt, Hinweis, in welchem Reiter die Artikel jetzt stehen, „1 sonstiger Artikel“.
+
 ## 0.10.49 – „Admin ohne PIN“ wirkt jetzt auch in der Oberfläche
 
 0.10.46 öffnete nur die Schnittstelle; die Admin-Seite zeigte weiter den PIN-Bildschirm, sobald die gemerkte Sitzung weg war (z. B. nach einem Update). Jetzt überspringt die Seite die Anmeldung, wenn `admin_pin_off` gemeldet wird. Ohne die Option unverändert.
