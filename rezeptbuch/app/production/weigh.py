@@ -27,6 +27,7 @@ LATE_TARE_WINDOW_S = 30.0       # so lange wird ein verspäteter Tara-Sprung noc
 STROKES_EMPTY_S = 1.0           # so lange Striche vor einem Null von Hand = Last war abgenommen (Vorschlag 27.11.)
 MANUAL_JUMP_S = 3.0             # Tara/Null von Hand: ruhiger Wert → ~0 ohne Zwischengewicht in höchstens 3 s
                                 # (die KERN zeigt beim Tarieren/Nullen kurz Striche; Befund Michael 24.11.2026, 12:37)
+MANUAL_EXACT_G = 1              # B-0.10.41-1: Taste ohne Striche nur, wenn die Waage sofort ruhig auf 0 (±1 g) springt
 EMPTY_LIMIT_G = 50              # „leer“ bzw. „Last weg“ (wie die Null-Grenze der Waage, Z07-1)
 
 
@@ -60,6 +61,8 @@ class StationWeigh:
     anchor: Sample | None = None         # letzter ruhiger gültiger Wert (Sprung-Erkennung, M09-19)
     anchor_at: float | None = None
     anchor_dirty: bool = False           # seit dem Anker ein Zwischengewicht gesehen (= Abheben, keine Taste)
+    anchor_strokes: bool = False         # seit dem Anker Striche gesehen (die KERN zeigt sie beim Tastendruck)
+    anchor_moved: bool = False           # seit dem Anker ein anderer gültiger Wert (mehr als ±1 g vom Anker)
     hidden_g: int = 0                    # Last, die ein Nullstellen von Hand an der Waage „versteckt“ hat
     manual_delta_g: int | None = None    # letzter erkannter Sprung durch eine Taste an der Waage
     strokes_since: float | None = None   # Waage zeigt seit … Striche (ungültig)
@@ -120,10 +123,15 @@ class StationWeigh:
         anchor = self.anchor
         if sample.ok and sample.stable and abs(sample.weight_g) > span_g:
             self.anchor, self.anchor_at, self.anchor_dirty = sample, now, False      # neuer Anker
+            self.anchor_strokes = self.anchor_moved = False
             return None
         if not sample.ok:
-            return None                                    # Striche: Anker bleibt
+            if anchor is not None:
+                self.anchor_strokes = True                 # Striche: Anker bleibt, Tastendruck möglich
+            return None
         if abs(sample.weight_g) > span_g:
+            if anchor is not None and abs(sample.weight_g - anchor.weight_g) > MANUAL_EXACT_G:
+                self.anchor_moved = True                   # anderer Wert seit dem Anker
             if anchor is not None and abs(sample.weight_g - anchor.weight_g) > span_g:
                 self.anchor_dirty = True                   # Zwischengewicht = Last bewegt, keine Taste
             return None
@@ -140,10 +148,16 @@ class StationWeigh:
                 self.reference_g += self.scale_tare_g + self.hidden_g
             self.scale_tare_g, self.hidden_g = 0, 0
             self.anchor, self.anchor_at, self.anchor_dirty = None, None, False
+            self.anchor_strokes = self.anchor_moved = False
             self.before_strokes = None
             return ("manual_zero_empty", 0)
+        # B-0.10.41-1 (Michael 29.11.2026, 09:39/13:37): Herausnehmen kleiner Mengen (Hefe, Salz) landet ebenfalls
+        # schnell bei ~0, aber über unruhige Werte. Eine Taste erkennt man an Strichen dazwischen (KERN, Befund
+        # 24.11.2026) oder daran, dass der erste neue Wert sofort ruhig bei 0 (±1 g) steht.
+        key_like = self.anchor_strokes or (not self.anchor_moved and sample.stable
+                                           and abs(sample.weight_g) <= MANUAL_EXACT_G)
         if anchor is not None and not self.anchor_dirty and self.anchor_at is not None \
-                and now - self.anchor_at <= MANUAL_JUMP_S:
+                and now - self.anchor_at <= MANUAL_JUMP_S and key_like:
             delta = anchor.weight_g - sample.weight_g
             if anchor.net is False and sample.net is True:
                 self.scale_tare_g = delta                  # Tara von Hand auf brutto zeigender Waage
@@ -157,6 +171,7 @@ class StationWeigh:
                     self.scale_tare_g = 0
                     hit = ("manual_zero", delta)
         self.anchor, self.anchor_at, self.anchor_dirty = None, None, False
+        self.anchor_strokes = self.anchor_moved = False
         return hit
 
     def tare_total(self) -> int | None:
@@ -200,6 +215,7 @@ class StationWeigh:
         self.taring_since = None
         self.late_tare_g = None
         self.anchor, self.anchor_at, self.anchor_dirty = None, None, False
+        self.anchor_strokes = self.anchor_moved = False
         self.before_strokes = None
 
     def zeroed(self) -> None:
@@ -247,11 +263,13 @@ class StationWeigh:
         watching = watch_manual and not self.taring and self.late_tare_g is None
         if not watching:
             self.anchor, self.anchor_at, self.anchor_dirty = None, None, False   # eigene Befehle nie als Taste deuten
+            self.anchor_strokes = self.anchor_moved = False
         if watching and sample.ok and sample.stable and abs(sample.weight_g) > span_g and (
                 self.anchor is None or sample == self.anchor):
             # ruhiger Wert steht (auch unverändert): Anker setzen bzw. „zuletzt gesehen“ nachführen
             if self.anchor is None:
                 self.anchor_dirty = False
+                self.anchor_strokes = self.anchor_moved = False
             self.anchor, self.anchor_at = sample, now
         if sample.status == "invalid":
             if self.strokes_since is None:

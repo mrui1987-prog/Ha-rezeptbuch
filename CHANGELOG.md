@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.10.42 – Herausnehmen kleiner Mengen gilt nicht mehr als Taste an der Waage
+
+Befund B-0.10.41-1 (Michael 29.11.2026, 09:39, Teig 20261129-002; Umsetzung 13:37 „Dann los, danach auf Main und in HA“):
+
+- Beim Herausnehmen kleiner Mengen (Hefe 9 g, Salz 6 g) fiel die Anzeige schnell auf ~0. Die Erkennung „Tara/Null von Hand an der Waage“ (M09-19) hielt das für einen Tastendruck und ließ das Ist stehen – das Tablet zeigte bis zu 40 g mehr, als im Behälter war.
+- Neu: Eine Taste wird nur noch erkannt, wenn zwischen dem ruhigen Wert und ~0 **Striche** kamen (so meldet die KERN den Tastendruck, Befund 24.11.2026) **oder** der erste neue Wert **sofort ruhig bei 0 (±1 g)** steht. Unruhige Zwischenwerte beim Herausnehmen zählen als Entnahme, das Ist sinkt mit.
+- Unverändert: Null nach Strichen auf der leeren Waage (27.11.), Taste „Nullen“ am Tablet, eigene Befehle der Software.
+- Tests: `tests/test_manual_key_rawdata.py` spielt die Rohdaten der Waage aus HA (Hefe und Salz, 29.11.) im 0,2-s-Takt des Runners ab; 0.10.41 erkannte darin 5 falsche Tasten, 0.10.42 keine. Tastendruck mit und ohne Striche wird weiter erkannt.
+- Keine Migration.
+
 ## 0.10.41 – Stationswahl, Stück/Ganze vor dem Planen und an der Station, Chargen nach dem Wiegetag
 
 Befunde aus der Praxisprüfung Michael 29.11.2026, 06:59–07:20; Entscheidung 08:31 („Früher starten bleibt erlaubt, Vorschlag angenommen“):
