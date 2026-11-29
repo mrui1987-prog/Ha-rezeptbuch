@@ -269,6 +269,8 @@ Reihenfolge (entschieden, K03-61): **S1 → I1 → W1 → W2**. I1 vor W1, damit
 
 ## 17. Umsetzung Teil I1 Inventur (0.10.35, 27.11.2026)
 
+**Ergänzt in 0.10.52 (29.11.2026):** die übrigen Punkte des Detailkonzepts `docs/inventur.md` (Stichtagswert, Zwischeninventur, Seite `/inventur`, Dazuzählen/Ersetzen, Archivierte, Sicherung, Zählliste .xlsx) – Einzelheiten dort, Abschnitt 16.
+
 **Umgesetzt:** Migration **0014** (`stocktake`, `stocktake_count`, `stocktake_line`; höchstens eine offene Inventur per Index; Index auf `stock_movement.stocktake_id`). Neues Fachmodul `app/stocktake/`.
 - **Anlegen** (PIN) im Unterreiter Bestand, Panel „Inventur“: Bezeichnung, Stichtag, Umfang (alle bestandsgeführten / alle aktiven; Hilfs- und Betriebsstoffe immer dabei).
 - **Zählen** (ohne PIN, blind) auf der Scan-Seite, Modus **„Inventur zählen“** (auch direkt über „Zählen (Scan-Seite)“ im Panel, `scannen?modus=inventur`): erst Lagerort wählen oder Ort-Code scannen; Ort-Code jederzeit scannbar (O-3), Anzeige „Zählen: Mehllager“; Scan = +1 Gebinde (Liefergebinde, F-1; bei Hilfs- und Betriebsstoffen +1 Verpackungseinheit); Tippen auf „Menge“ = „3 Sack + 12,5 kg“ (O-5) oder „0“; „Einträge“ zeigt und löscht einzelne Einträge; Rückgängig löscht den letzten eigenen Eintrag; **„Ort fertig“** (O-4) mit vorgewählter „0“ je ungezähltem Eintrag; Filter „nur noch nicht gezählte“; **Fußleiste** mit Ort und „noch zu zählen: n“, Tipp zeigt alle noch nicht gezählten über alle Orte.
