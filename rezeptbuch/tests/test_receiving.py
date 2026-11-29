@@ -319,3 +319,17 @@ def test_preview_with_areas_and_page_images(conn, env, monkeypatch):
     for f in (rec.documents_dir() / "vorschau").glob("*.png"):
         f.unlink()
     assert rec.page_png(conn, pre["token"], 1) == b"\x89PNG-seite" and calls == [1, 1]
+
+
+def test_create_other_article_by_hand(conn, env):
+    """Sonstigen Artikel von Hand anlegen (29.11.2026): Pflichtfelder, Doppelte, Händler-Vorgabe."""
+    o = rec.create_other_article(conn, {"article_no": "F-1", "description": "Fracht", "commodity_group": "99", "last_unit": "st"})
+    assert o["article_no"] == "F-1" and o["description"] == "Fracht" and o["last_unit"] == "ST" and o["lines"] == 0
+    assert o["dealer_name"]
+    assert [x["article_no"] for x in rec.list_other_articles(conn)] == ["F-1"]
+    with pytest.raises(ConflictError):
+        rec.create_other_article(conn, {"article_no": "F-1", "description": "Nochmal"})
+    with pytest.raises(ValidationError):
+        rec.create_other_article(conn, {"article_no": " ", "description": "x"})
+    with pytest.raises(ValidationError):
+        rec.create_other_article(conn, {"article_no": "F-2", "description": ""})

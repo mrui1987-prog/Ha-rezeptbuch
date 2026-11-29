@@ -64,3 +64,12 @@ def test_reader_unreachable_message(client, auth, monkeypatch):
 def test_page(client):
     assert client.get("/wareneingang").status_code == 200
     assert 'href="wareneingang"' in client.get("/").text
+
+
+def test_create_other_article_api(client, auth):
+    assert client.post("/api/v1/admin/other-articles", json={"article_no": "X1", "description": "Fracht"}).status_code == 401
+    r = client.post("/api/v1/admin/other-articles", json={"article_no": "X1", "description": "Fracht"}, headers=auth)
+    assert r.status_code == 201 and r.json()["description"] == "Fracht"
+    assert client.post("/api/v1/admin/other-articles", json={"article_no": "X1", "description": "Nochmal"}, headers=auth).status_code == 409
+    assert client.post("/api/v1/admin/other-articles", json={"article_no": "", "description": "x"}, headers=auth).status_code == 400
+    assert [o["article_no"] for o in client.get("/api/v1/admin/other-articles", headers=auth).json()] == ["X1"]

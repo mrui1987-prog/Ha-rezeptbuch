@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.10.48 – Sammelaktionen „Verschieben/Kopieren nach …“, Sonstige Artikel wie die anderen Reiter
+
+Befund Michael 29.11.2026, 20:52: Bei Hilfs- und Betriebsstoffen und Handelsware ließ sich bei Mehrfachauswahl nicht verschieben oder kopieren; „Sonstige“ hatte weder Mehrfachauswahl noch „Anlegen“.
+- Rohstoff-, Hilfsstoff- und Handelsware-Listen: neue Sammelaktionen „Verschieben nach …“ / „Kopieren nach …“ mit Ziel-Art (je Eintrag derselbe Aufruf wie auf der Artikelseite; was nicht geht, wird übersprungen und mit Grund genannt).
+- „Toleranz setzen“ und „Typ setzen“ (Standard/Mehl) nur noch bei Rohstoffen – bei Hilfs- und Betriebsstoffen und Handelsware gab es sie ohne Sinn.
+- Sonstige Artikel: Auswahlkästchen und „alle wählen“, Sammelaktionen (Ausblenden, Einblenden, Verschieben, Kopieren) und „Neuer sonstiger Artikel“ von Hand (`POST /api/v1/admin/other-articles`, Händler vorgegeben BÄKO).
+
 ## 0.10.47 – Planer: „← Admin“ führt wieder in den Admin
 
 Befund Michael 29.11.2026, 20:47: Aus Admin → Planer → „Planer öffnen“ landete „← Admin“ an der Stationswahl. Ursache: Die Startseiten-Vorgabe überschrieb den Admin-Rücksprung (Reihenfolge in `plan.html`). Jetzt steht der Rücksprung danach, mit vollem Pfad.

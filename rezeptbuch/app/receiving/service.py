@@ -1070,6 +1070,36 @@ def list_other_articles(conn: sqlite3.Connection, include_archived: bool = False
     return [dict(r, archived=bool(r["archived"])) for r in rows]
 
 
+def create_other_article(conn: sqlite3.Connection, payload: dict) -> dict:
+    """Sonstigen Artikel von Hand anlegen (Michael 29.11.2026): Artikelnummer und Bezeichnung Pflicht,
+    Händler vorgegeben BÄKO (bzw. der gewählte), Warengruppe und Einheit optional."""
+    no = normalize_text(payload.get("article_no")) if isinstance(payload.get("article_no"), str) else ""
+    desc = normalize_text(payload.get("description")) if isinstance(payload.get("description"), str) else ""
+    if not no:
+        raise ValidationError("Bitte eine Artikelnummer eingeben.", field="article_no")
+    if not desc:
+        raise ValidationError("Bitte eine Bezeichnung eingeben.", field="description")
+    if len(no) > 40 or len(desc) > 100:
+        raise ValidationError("Artikelnummer höchstens 40, Bezeichnung höchstens 100 Zeichen.", field="description")
+    group = payload.get("commodity_group")
+    group = normalize_text(group) if isinstance(group, str) and group.strip() else None
+    unit = payload.get("last_unit")
+    unit = unit.strip().upper() if isinstance(unit, str) and unit.strip() else None
+    with transaction(conn):
+        if payload.get("dealer_id") is not None:
+            dealer_id = _int(payload["dealer_id"], "dealer_id", minimum=1)
+            if conn.execute("SELECT 1 FROM dealer WHERE id = ?", (dealer_id,)).fetchone() is None:
+                raise NotFoundError("Händler nicht gefunden.", code="not_found")
+        else:
+            dealer_id = _dealer(conn, None)
+        if conn.execute("SELECT 1 FROM other_article WHERE dealer_id = ? AND article_no = ?", (dealer_id, no)).fetchone():
+            raise ConflictError("Diese Artikelnummer gibt es bei diesem Händler schon als sonstigen Artikel.",
+                                code="duplicate")
+        new_id = conn.execute("INSERT INTO other_article (dealer_id, article_no, description, commodity_group, last_unit) "
+                              "VALUES (?, ?, ?, ?, ?)", (dealer_id, no, desc, group, unit)).lastrowid
+    return next(o for o in list_other_articles(conn, True) if o["id"] == new_id)
+
+
 def update_other_article(conn: sqlite3.Connection, other_id: int, payload: dict) -> dict:
     with transaction(conn):
         row = conn.execute("SELECT * FROM other_article WHERE id = ?", (other_id,)).fetchone()
