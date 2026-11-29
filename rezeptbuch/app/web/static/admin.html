@@ -75,6 +75,7 @@
   tr.src-active td { background: #e8f5e9; }
   .filters { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; margin: .3rem 0 .6rem; }
   .filters select { max-width: 14rem; }
+  #list-table.no-tol .col-tol, #list-table.no-tol #th-tol { display: none; }
   #bulk-bar { background: #eef3fb; border: 1px solid #b9d3ee; border-radius: 6px; padding: .3rem .6rem; }
   #bulk-rows tr.skipped td { color: #8a1c13; }
   #bulk-rows tr.unchanged td { color: #777; }
@@ -179,8 +180,11 @@
           <option value="alert">Meldewert setzen</option>
           <option value="stock">Bestand: Führung beenden / auf 0</option>
           <option value="active_source">Aktive Bezugsquelle setzen</option>
+          <option value="move">Verschieben nach …</option>
+          <option value="copy">Kopieren nach …</option>
           <option value="export">Auswahl exportieren (CSV)</option>
         </select>
+        <select id="bv-target" class="hidden" aria-label="Ziel-Art"></select>
         <span id="bv-tolerance" class="hidden"><input id="bv-tol" inputmode="decimal" placeholder="Toleranz" style="width:6rem" aria-label="Toleranz">
           <select id="bv-tol-unit" aria-label="Einheit"><option value="g">g</option><option value="percent">%</option></select></span>
         <select id="bv-type" class="hidden" aria-label="Typ"><option value="standard">Standard</option><option value="flour">Mehl</option></select>
@@ -202,7 +206,7 @@
 
       <div class="scroll">
         <table id="list-table">
-          <thead><tr><th class="sel"><input type="checkbox" id="sel-all" aria-label="alle angezeigten wählen"></th><th class="num">Nr.</th><th class="name">Name</th><th>Kurzname</th><th>Typ</th><th>Toleranz</th><th class="num">Bestand kg</th><th class="num">Meldewert kg</th><th class="num">€/kg</th><th>aktive Bezugsquelle</th></tr></thead>
+          <thead><tr><th class="sel"><input type="checkbox" id="sel-all" aria-label="alle angezeigten wählen"></th><th class="num">Nr.</th><th class="name">Name</th><th>Kurzname</th><th>Typ</th><th id="th-tol">Toleranz</th><th class="num" id="th-stock">Bestand kg</th><th class="num" id="th-alert">Meldewert kg</th><th class="num" id="th-price">€/kg</th><th>aktive Bezugsquelle</th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
       </div>
@@ -522,11 +526,41 @@
           Rohstoff, Hilfs- und Betriebsstoff oder eine Handelsware – Belegzeilen und BÄKO-Artikelnummer wandern mit.
           „Kopieren nach …“ legt einen neuen Artikel an, der sonstige bleibt.</p>
         <div class="toolbar">
+          <button type="button" id="other-new">Neuer sonstiger Artikel</button>
           <input id="other-search" class="grow" type="search" placeholder="Suchen (Artikelnummer, Bezeichnung)" aria-label="Suchen">
           <label class="inline"><input id="other-archived" type="checkbox"> ausgeblendete zeigen</label>
         </div>
+        <div id="on-panel" class="panel hidden">
+          <h3>Neuer sonstiger Artikel</h3>
+          <p class="small">Für Artikel ohne Bestand (Fracht, Gebühren, Verpackung …). Normalerweise entstehen sie beim Einlesen eines Belegs; hier von Hand.</p>
+          <div class="grid">
+            <div><label for="on-no">Artikelnummer</label><input id="on-no" maxlength="40" style="width:100%"></div>
+            <div><label for="on-desc">Bezeichnung</label><input id="on-desc" maxlength="100" style="width:100%"></div>
+            <div><label for="on-dealer">Händler</label><select id="on-dealer" style="width:100%"></select></div>
+            <div><label for="on-group">Warengruppe (optional)</label><input id="on-group" maxlength="20" style="width:100%"></div>
+            <div><label for="on-unit">Einheit (optional, z. B. ST, KG)</label><input id="on-unit" maxlength="6" style="width:100%"></div>
+          </div>
+          <div id="on-msg" class="msg error hidden" role="alert"></div>
+          <div class="toolbar"><button type="button" id="on-go"><b>Anlegen</b></button>
+            <button type="button" id="on-cancel">Abbrechen</button></div>
+        </div>
+        <div class="toolbar" id="other-bulk-bar">
+          <span><b id="other-bulk-count">0</b> gewählt →</span>
+          <select id="other-bulk-action" aria-label="Sammelaktion">
+            <option value="">Aktion wählen …</option>
+            <option value="hide">Ausblenden</option>
+            <option value="show">Einblenden</option>
+            <option value="move">Verschieben nach …</option>
+            <option value="copy">Kopieren nach …</option>
+          </select>
+          <select id="other-bulk-target" class="hidden" aria-label="Ziel-Art">
+            <option value="aid">Hilfs- und Betriebsstoff</option><option value="goods">Handelsware</option>
+            <option value="standard">Rohstoff</option><option value="flour">Rohstoff (Mehl)</option></select>
+          <button type="button" id="other-bulk-go" disabled>Ausführen</button>
+          <button type="button" id="other-bulk-clear">Auswahl aufheben</button>
+        </div>
         <div id="other-msg" class="msg hidden" role="alert"></div>
-        <div class="scroll"><table><thead><tr><th>Art.-Nr.</th><th>Bezeichnung</th><th>Händler</th><th class="num">WG</th>
+        <div class="scroll"><table><thead><tr><th><input type="checkbox" id="other-sel-all" aria-label="alle angezeigten wählen"></th><th>Art.-Nr.</th><th>Bezeichnung</th><th>Händler</th><th class="num">WG</th>
           <th class="num">Belegzeilen</th><th class="num">letzter Preis</th><th>Aktionen</th></tr></thead>
           <tbody id="other-rows"></tbody></table></div>
         <p class="small" id="other-count"></p>
@@ -886,6 +920,8 @@ async function loadInfo() {
   try {
     const info = await api("system/info");
     show("probe", info.pin_is_default === true);
+    // Option „Admin ohne PIN“ (Prüfphase): keine Anmeldung nötig; die anderen Admin-Seiten prüfen nur, dass eine Sitzung gemerkt ist
+    if (info.admin_pin_off === true && !token) setToken("ohne-pin");
   } catch (e) {
     show("probe", false);
     if (!token) showMsg("login-msg", e.message);
@@ -1081,7 +1117,7 @@ function renderRows() {
     cell(tr, it.display_name || "");
     const tc = cell(tr, typeLabel(it));
     if (it.register_hint) { tc.title = it.register_hint; tc.appendChild(document.createElement("br")); const sm = document.createElement("span"); sm.className = "small"; sm.textContent = it.register_hint; tc.appendChild(sm); }
-    cell(tr, toleranceText(it));
+    cell(tr, toleranceText(it), "col-tol");
     const st = cell(tr, cellQty(it, it.stock_g), "num");
     if (it.stock_g !== null && it.stock_g < 0) st.classList.add("stock-neg");
     if (it.stock_status === "alert") st.classList.add("stock-alert");
@@ -1121,6 +1157,7 @@ function bulkValueFields() {
   show("bv-alert", a === "alert");
   show("bv-stock", a === "stock");
   show("bv-dealer", a === "active_source");
+  show("bv-target", a === "move" || a === "copy");
   show("bulk-panel", false);
   updateBulkBar();
 }
@@ -1158,12 +1195,46 @@ $("bulk-go").addEventListener("click", async () => {
     }
     return;
   }
+  if (action === "move" || action === "copy") { await bulkMoveCopy(action); return; }
   try {
     const res = await api("admin/raw-materials/bulk", { method: "POST", body: bulkBody(true) });
     bulkPreview = res;
     renderBulkPreview(res);
   } catch (err) { handleError(err); }
 });
+
+// „Verschieben/Kopieren nach …“ für mehrere Einträge: je Eintrag derselbe Aufruf wie auf der Artikelseite;
+// Fehler bei einem Eintrag (z. B. steckt im Rezept) stoppen die anderen nicht (Michael 29.11.2026).
+async function bulkMoveCopy(mode) {
+  const to = $("bv-target").value;
+  const what = (MC_TARGETS.find((x) => x[0] === to) || [to, to])[1];
+  const ids = Array.from(selected);
+  const verb = mode === "move" ? "verschieben" : "kopieren";
+  if (!(await askConfirm(ids.length + " Eintrag/Einträge nach „" + what + "“ " + verb + "? Jeder Eintrag wird einzeln geprüft; was nicht geht, wird übersprungen und genannt.",
+                         mode === "move" ? "Verschieben" : "Kopieren"))) return;
+  $("bulk-go").disabled = true;
+  let ok = 0, ended = 0;
+  const bad = [];
+  for (const id of ids) {
+    const it = lastItems.find((i) => i.id === id) || { name: "Nr. " + id, type: "" };
+    if (it.type === to) { bad.push(it.name + ": ist schon diese Art"); continue; }
+    try {
+      const res = await api("admin/raw-materials/" + id + "/" + mode, { method: "POST", body: { to: to } });
+      ok += 1;
+      if (res && res.stock_ended) ended += 1;
+    } catch (err) {
+      if (err && err.status === 401) { handleError(err); return; }
+      bad.push(it.name + ": " + ((err && err.message) || "Fehler"));
+    }
+  }
+  selected.clear();
+  await loadList();
+  loadAllRaw();
+  let text = ok + " " + (mode === "move" ? "verschoben" : "kopiert") + " nach „" + what + "“";
+  if (ended) text += " (" + ended + " mit Gewichtswechsel: Bestand bitte neu zählen)";
+  if (bad.length) text += ". Nicht möglich: " + bad.map((b) => b.replace(/\.+$/, "")).join("; ");
+  showMsg("list-msg", text + ".", bad.length ? "error" : "info");
+}
 
 function renderBulkPreview(res) {
   const zeroCol = res.action === "archive";
@@ -1251,8 +1322,27 @@ $("item-prev").addEventListener("click", () => stepItem(-1));
 $("item-next").addEventListener("click", () => stepItem(1));
 $("item-back").addEventListener("click", () => openSub("list:" + listKind));
 
+// Sammelaktionen passend zur Art: Toleranz und Typ (Standard/Mehl) gibt es nur bei Rohstoffen (Michael 29.11.2026)
+const BULK_TARGETS = { raw: [["aid", "Hilfs- und Betriebsstoff"], ["goods", "Handelsware"], ["other", "Sonstiger Artikel"]],
+                       aid: [["standard", "Rohstoff"], ["flour", "Rohstoff (Mehl)"], ["goods", "Handelsware"], ["other", "Sonstiger Artikel"]],
+                       goods: [["standard", "Rohstoff"], ["flour", "Rohstoff (Mehl)"], ["aid", "Hilfs- und Betriebsstoff"], ["other", "Sonstiger Artikel"]] };
+function fitBulkBar() {
+  const sel = $("bulk-action");
+  Array.from(sel.options).forEach((o) => { o.disabled = (o.value === "tolerance" || o.value === "type") && listKind !== "raw"; o.hidden = o.disabled; });
+  if (sel.options[sel.selectedIndex] && sel.options[sel.selectedIndex].disabled) sel.value = "";
+  const t = $("bv-target");
+  t.textContent = "";
+  BULK_TARGETS[listKind].forEach(([v, n]) => { const o = document.createElement("option"); o.value = v; o.textContent = n; t.appendChild(o); });
+  bulkValueFields();
+}
 function setKind(kind) {
   listKind = KIND_WORD[kind] ? kind : "raw";
+  if (typeof fitBulkBar === "function" && $("bulk-action")) fitBulkBar();
+  // Toleranz gibt es nur bei Rohstoffen; bei Hilfs- und Betriebsstoffen/Handelsware zählt in Verpackungseinheiten/Stück, nicht in kg
+  $("list-table").classList.toggle("no-tol", listKind !== "raw");
+  $("th-stock").textContent = listKind === "raw" ? "Bestand kg" : "Bestand";
+  $("th-alert").textContent = listKind === "raw" ? "Meldewert kg" : "Meldewert";
+  $("th-price").textContent = listKind === "raw" ? "€/kg" : listKind === "aid" ? "€ je VE" : "€ je Stück";
   show("f-ftype", listKind === "raw");
   $("btn-new").textContent = KIND_WORD[listKind][2];
   $("empty").textContent = "Keine " + KIND_WORD[listKind][1] + " gefunden.";
@@ -2295,6 +2385,7 @@ async function enterApp() {
 
 // ---- Reiter Sonstige Artikel (Michael 27.11.2026: Sonstige in der Rohstoffverwaltung, verschiebbar) ----------
 let others = [];
+const otherSel = new Set();
 let omOther = null, omMode = "move";
 async function loadOthers() {
   try { others = await api("admin/other-articles" + ($("other-archived").checked ? "?include_archived=true" : "")); }
@@ -2309,6 +2400,11 @@ function renderOthers() {
   rows.forEach((o) => {
     const tr = document.createElement("tr");
     if (o.archived) tr.className = "archived";
+    const ctd = document.createElement("td");
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = otherSel.has(o.id); cb.setAttribute("aria-label", "wählen: " + (o.description || o.article_no));
+    cb.addEventListener("change", () => { if (cb.checked) otherSel.add(o.id); else otherSel.delete(o.id); updateOtherBulk(); });
+    ctd.appendChild(cb); tr.appendChild(ctd);
     cell(tr, o.article_no || "");
     cell(tr, (o.description || "") + (o.archived ? " (ausgeblendet)" : ""), "name");
     cell(tr, o.dealer_name || "");
@@ -2327,8 +2423,81 @@ function renderOthers() {
     tr.appendChild(td);
     body.appendChild(tr);
   });
-  $("other-count").textContent = rows.length ? rows.length + " sonstige Artikel" : "Keine sonstigen Artikel.";
+  $("other-count").textContent = rows.length ? (rows.length === 1 ? "1 sonstiger Artikel" : rows.length + " sonstige Artikel") : "Keine sonstigen Artikel.";
+  shownOthers = rows;
+  updateOtherBulk();
 }
+let shownOthers = [];
+function updateOtherBulk() {
+  $("other-bulk-count").textContent = String(otherSel.size);
+  $("other-bulk-go").disabled = otherSel.size === 0 || !$("other-bulk-action").value;
+  $("other-sel-all").checked = shownOthers.length > 0 && shownOthers.every((o) => otherSel.has(o.id));
+}
+$("other-sel-all").addEventListener("change", () => {
+  shownOthers.forEach((o) => { if ($("other-sel-all").checked) otherSel.add(o.id); else otherSel.delete(o.id); });
+  renderOthers();
+});
+$("other-bulk-action").addEventListener("change", () => {
+  const a = $("other-bulk-action").value;
+  show("other-bulk-target", a === "move" || a === "copy");
+  updateOtherBulk();
+});
+$("other-bulk-clear").addEventListener("click", () => { otherSel.clear(); renderOthers(); });
+$("other-bulk-go").addEventListener("click", async () => {
+  const a = $("other-bulk-action").value;
+  const ids = Array.from(otherSel);
+  if (!a || !ids.length) return;
+  showMsg("other-msg", "");
+  const to = $("other-bulk-target").value;
+  const what = ($("other-bulk-target").selectedOptions[0] || {}).textContent || to;
+  const text = a === "hide" ? "ausblenden" : a === "show" ? "einblenden" : (a === "move" ? "verschieben" : "kopieren") + " nach „" + what + "“";
+  if (!(await askConfirm(ids.length + " sonstige Artikel " + text + "? Jeder Artikel wird einzeln geprüft.", "Ausführen"))) return;
+  $("other-bulk-go").disabled = true;
+  let ok = 0;
+  const bad = [];
+  for (const id of ids) {
+    const o = others.find((x) => x.id === id) || { description: "Nr. " + id };
+    const name = o.description || o.article_no;
+    try {
+      if (a === "hide" || a === "show") await api("admin/other-articles/" + id, { method: "PATCH", body: { archived: a === "hide" } });
+      else await api("admin/other-articles/" + id + "/" + a, { method: "POST", body: { to: to } });
+      ok += 1;
+    } catch (err) {
+      if (err && err.status === 401) { handleError(err); return; }
+      bad.push(name + ": " + ((err && err.message) || "Fehler"));
+    }
+  }
+  otherSel.clear();
+  loadAllRaw();
+  await loadOthers();
+  const where = (a === "move" || a === "copy") ? " – zu finden im Reiter „" + what + "“" : "";
+  showMsg("other-msg", ok + " Artikel erledigt" + where + (bad.length ? ". Nicht möglich: " + bad.map((b) => b.replace(/\.+$/, "")).join("; ") : "") + ".", bad.length ? "error" : "info");
+});
+
+// Neuer sonstiger Artikel von Hand (Michael 29.11.2026)
+$("other-new").addEventListener("click", async () => {
+  if (!dealersCache.length) await loadDealers();
+  fillDealerSelect($("on-dealer"), "Standard-Händler");
+  if (dealersCache.length) { $("on-dealer").remove(0); $("on-dealer").selectedIndex = 0; }   // erster Händler (BÄKO) vorgewählt, keine Doppelung
+  ["on-no", "on-desc", "on-group", "on-unit"].forEach((id) => { $(id).value = ""; });
+  showMsg("on-msg", "");
+  show("on-panel", true);
+  $("on-no").focus();
+});
+$("on-cancel").addEventListener("click", () => show("on-panel", false));
+$("on-go").addEventListener("click", async () => {
+  showMsg("on-msg", "");
+  const body = { article_no: $("on-no").value.trim(), description: $("on-desc").value.trim() };
+  if ($("on-dealer").value) body.dealer_id = Number($("on-dealer").value);
+  if ($("on-group").value.trim()) body.commodity_group = $("on-group").value.trim();
+  if ($("on-unit").value.trim()) body.last_unit = $("on-unit").value.trim();
+  try {
+    const o = await api("admin/other-articles", { method: "POST", body: body });
+    show("on-panel", false);
+    await loadOthers();
+    showMsg("other-msg", "Angelegt: " + o.article_no + " " + o.description + ".", "info");
+  } catch (err) { if (err && err.status === 401) handleError(err); else showMsg("on-msg", (err && err.message) || "Fehler"); }
+});
 function openOtherMove(o, mode) {
   omOther = o; omMode = mode;
   $("om-title").textContent = (mode === "move" ? "Verschieben nach …" : "Kopieren nach …") + " – " + (o.description || o.article_no);

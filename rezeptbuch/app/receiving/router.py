@@ -106,6 +106,11 @@ def other_articles(include_archived: bool = False, db: sqlite3.Connection = Depe
     return service.list_other_articles(db, include_archived)
 
 
+@router.post("/admin/other-articles", status_code=201, dependencies=admin)
+def other_article_create(payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
+    return service.create_other_article(db, payload)
+
+
 @router.patch("/admin/other-articles/{other_id}", dependencies=admin)
 def other_article_update(other_id: int, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
     return service.update_other_article(db, other_id, payload)

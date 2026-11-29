@@ -1,5 +1,26 @@
 # Änderungen
 
+## 0.10.50 – Listen-Feinschliff (Prüfung Michael 29.11.2026)
+
+- Hilfs- und Betriebsstoffe/Handelsware: Spalte „Toleranz“ entfällt (gilt nur beim Wiegen von Rohstoffen); Spaltenköpfe ohne „kg“ („Bestand“, „Meldewert“, „€ je VE“/„€ je Stück“).
+- „Neuer sonstiger Artikel“: Händler-Auswahl ohne doppelten Eintrag, BÄKO vorgewählt.
+- Meldungen der Sammelaktionen: kein doppelter Punkt, Hinweis, in welchem Reiter die Artikel jetzt stehen, „1 sonstiger Artikel“.
+
+## 0.10.49 – „Admin ohne PIN“ wirkt jetzt auch in der Oberfläche
+
+0.10.46 öffnete nur die Schnittstelle; die Admin-Seite zeigte weiter den PIN-Bildschirm, sobald die gemerkte Sitzung weg war (z. B. nach einem Update). Jetzt überspringt die Seite die Anmeldung, wenn `admin_pin_off` gemeldet wird. Ohne die Option unverändert.
+
+## 0.10.48 – Sammelaktionen „Verschieben/Kopieren nach …“, Sonstige Artikel wie die anderen Reiter
+
+Befund Michael 29.11.2026, 20:52: Bei Hilfs- und Betriebsstoffen und Handelsware ließ sich bei Mehrfachauswahl nicht verschieben oder kopieren; „Sonstige“ hatte weder Mehrfachauswahl noch „Anlegen“.
+- Rohstoff-, Hilfsstoff- und Handelsware-Listen: neue Sammelaktionen „Verschieben nach …“ / „Kopieren nach …“ mit Ziel-Art (je Eintrag derselbe Aufruf wie auf der Artikelseite; was nicht geht, wird übersprungen und mit Grund genannt).
+- „Toleranz setzen“ und „Typ setzen“ (Standard/Mehl) nur noch bei Rohstoffen – bei Hilfs- und Betriebsstoffen und Handelsware gab es sie ohne Sinn.
+- Sonstige Artikel: Auswahlkästchen und „alle wählen“, Sammelaktionen (Ausblenden, Einblenden, Verschieben, Kopieren) und „Neuer sonstiger Artikel“ von Hand (`POST /api/v1/admin/other-articles`, Händler vorgegeben BÄKO).
+
+## 0.10.47 – Planer: „← Admin“ führt wieder in den Admin
+
+Befund Michael 29.11.2026, 20:47: Aus Admin → Planer → „Planer öffnen“ landete „← Admin“ an der Stationswahl. Ursache: Die Startseiten-Vorgabe überschrieb den Admin-Rücksprung (Reihenfolge in `plan.html`). Jetzt steht der Rücksprung danach, mit vollem Pfad.
+
 ## 0.10.46 – Neue Add-on-Option „Admin ohne PIN (nur Prüfphase)“
 
 Wunsch Michael 29.11.2026, 20:21 (spart die Neuanmeldung nach jedem Update): Option `admin_pin_aus` (Vorgabe **aus**). Ist sie an, gelten alle Admin-Aufrufe ohne Anmeldung; `GET /api/v1/system/info` meldet `admin_pin_off`. Bewusst nur in der Prüfphase – vor dem Echtbetrieb ausschalten (Modul 14). Ohne die Option ändert sich nichts. Keine Migration.
