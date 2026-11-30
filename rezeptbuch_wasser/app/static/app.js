@@ -601,10 +601,61 @@ function showWizard() {
   const wt = $("f-warm-type").value;
   document.querySelectorAll(".for-instant").forEach((el) => el.classList.toggle("hidden", wt !== "instant"));
   document.querySelectorAll(".for-tank").forEach((el) => el.classList.toggle("hidden", wt !== "tank"));
+  renderHeaterTable();
   const pos = steps.indexOf(wizStep);
   $("wiz-back").disabled = pos === 0;
   $("wiz-next").classList.toggle("hidden", pos === steps.length - 1);
   $("wiz-save").classList.toggle("hidden", pos !== steps.length - 1);
+}
+
+// ---- heater table (0.1.2): flow → reachable warm temperature at the entered power ----
+const WATER_HEAT = 4.19;  // kJ/(kg·K), as in mixing.py
+
+function renderHeaterTable() {
+  const box = $("heater-table");
+  const cold = num("f-cold");
+  const set = num("f-setpoint");
+  const power = num("f-power");
+  box.innerHTML = "";
+  $("heater-max").textContent = "";
+  if (cold == null || power == null || power <= 0) return;
+  const rise = (q) => power * 60 / (WATER_HEAT * q);  // K at full power
+  if (set != null && set > cold) {
+    const qmax = power * 60 / (WATER_HEAT * (set - cold));
+    $("heater-max").textContent = T("heater_max", { setpoint: fmt(set, 1), flow: fmt(qmax, 1) });
+  }
+  const learned = STRANDS.warm && STRANDS.warm.flow_lpm;
+  const flows = [];
+  for (let q = 3; q <= 16; q += 1) flows.push(q);
+  if (learned && !flows.some((q) => Math.abs(q - learned) < 0.05)) flows.push(Math.round(learned * 10) / 10);
+  flows.sort((a, b) => a - b);
+  const head = document.createElement("tr");
+  for (const k of ["heater_col_flow", "heater_col_full", "heater_col_out", "heater_col_state"]) {
+    const th = document.createElement("th");
+    th.textContent = T(k);
+    head.appendChild(th);
+  }
+  box.appendChild(head);
+  for (const q of flows) {
+    const full = cold + rise(q);
+    const out = set != null ? Math.min(set, full) : full;
+    const reserve = set != null && full >= set;
+    const tr = document.createElement("tr");
+    const isLearned = learned && Math.abs(q - learned) < 0.05;
+    if (isLearned) tr.className = "mark";
+    const cells = [
+      fmt(q, 1) + (isLearned ? " (" + T("heater_learned") + ")" : ""),
+      full > 95 ? "> 95 °C" : fmt(full, 1) + " °C",
+      fmt(Math.min(out, 95), 1) + " °C",
+      T(reserve ? "heater_reserve" : "heater_full"),
+    ];
+    for (const c of cells) {
+      const td = document.createElement("td");
+      td.textContent = c;
+      tr.appendChild(td);
+    }
+    box.appendChild(tr);
+  }
 }
 
 async function timerFromForm() {
@@ -714,6 +765,7 @@ async function init() {
   $("wiz-save").onclick = saveSetup;
   $("mode-choices").onchange = showWizard;
   $("f-warm-type").onchange = showWizard;
+  for (const id of ["f-cold", "f-setpoint", "f-power"]) $(id).addEventListener("input", renderHeaterTable);
   $("f-timer-kind").onchange = () => $("f-timer-json-wrap").classList.toggle("hidden", $("f-timer-kind").value !== "custom");
   $("btn-export").onclick = doExport;
   $("btn-measure").onclick = doMeasure;

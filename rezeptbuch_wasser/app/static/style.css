@@ -38,3 +38,5 @@ th, td { border-bottom: 1px solid var(--line); padding: .3rem .4rem; text-align:
 .filebtn span { display: inline-block; padding: .5rem .9rem; border: 1px solid var(--line); border-radius: 6px; background: #f1efe8; color: var(--fg); font-size: 1rem; cursor: pointer; }
 #toast { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); background: #1d1d1b; color: #fff; padding: .6rem 1rem; border-radius: 8px; max-width: 90vw; }
 #toast.bad { background: var(--danger); }
+
+tr.mark td { font-weight: 600; background: var(--line); }
