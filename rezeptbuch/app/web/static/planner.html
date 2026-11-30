@@ -45,6 +45,15 @@
   .note { background: #fff7e0; border: 1px solid #e6c56b; padding: .4rem .6rem; border-radius: 4px; margin: .4rem 0; }
   tr.grp td { background: #eef1f6; font-weight: bold; padding-top: .6em; }
 </style>
+<script>
+/* Gemeinsame Admin-Gestaltung (Oberfläche Stufe 2): nach dem eigenen Stil laden; Pfad relativ zur Add-on-Wurzel (Ingress) */
+(function () {
+  var l = document.createElement("link");
+  l.rel = "stylesheet";
+  l.href = location.pathname.replace(/\/admin(\/.*)?$/, "/") + "ui/admin.css";
+  document.head.appendChild(l);
+})();
+</script>
 </head>
 <body>
 <div id="probe" class="hidden" role="status">Probebetrieb – PIN 1234</div>

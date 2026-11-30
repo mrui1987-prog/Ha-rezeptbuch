@@ -61,6 +61,15 @@
   #help-text { white-space: pre-line; }
   .batch-count { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .3rem 1rem; }
 </style>
+<script>
+/* Gemeinsame Admin-Gestaltung (Oberfläche Stufe 2): nach dem eigenen Stil laden; Pfad relativ zur Add-on-Wurzel (Ingress) */
+(function () {
+  var l = document.createElement("link");
+  l.rel = "stylesheet";
+  l.href = location.pathname.replace(/\/admin(\/.*)?$/, "/") + "ui/admin.css";
+  document.head.appendChild(l);
+})();
+</script>
 </head>
 <body>
 <div id="probe" class="hidden" role="status">Probebetrieb – PIN 1234</div>

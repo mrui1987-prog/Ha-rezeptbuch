@@ -1,0 +1,107 @@
+/* HA-Rezeptbuch – gemeinsame Gestaltung der Admin-Seiten (Oberfläche Stufe 2, docs/oberflaeche-konzept.md).
+   Wird von jeder Admin-Seite NACH ihrem eigenen <style> geladen und vereinheitlicht nur die Grundbausteine
+   (Seite, Kopf-/Reiterleiste, Tasten, Felder, Tabellen, Meldungen, Karten, Fenster). Seitenspezifische Regeln
+   mit Klassen oder IDs bleiben wirksam. Keine neue Funktion, keine Logik. Werte wie in ui/common.css. */
+
+:root {
+  color-scheme: light;
+  --a-bg: #f3f2ee;          /* warmes Hellgrau */
+  --a-panel: #ffffff;
+  --a-line: #d6d9de;
+  --a-line-soft: #e6e8eb;
+  --a-text: #1d232a;
+  --a-muted: #5d6874;
+  --a-accent: #1f5fbf;      /* Blau wie die Station */
+  --a-accent-soft: #e8f0fb;
+  --a-brand: #b8892b;       /* Gold (Ähren), nur Schmuck */
+  --a-ok: #2e7d32;
+  --a-bad: #c62828;
+  --a-warn: #9a6b00;
+  --a-radius: 8px;
+  --a-shadow: 0 1px 4px rgba(20, 25, 30, .10);
+  --a-tap: 2.6rem;          /* Mindesthöhe Tasten/Felder am PC; Handy größer (unten) */
+}
+
+html { background: var(--a-bg); }
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--a-text);
+  background: var(--a-bg); line-height: 1.4; }
+h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -.01em; }
+h2 { font-size: 1.2rem; font-weight: 650; }
+h3 { font-size: 1.05rem; font-weight: 650; }
+a { color: var(--a-accent); }
+
+/* ---------------------------------------------------------------- Kopf- und Reiterleiste */
+nav, .tabs { background: var(--a-panel); border-bottom: 3px solid var(--a-brand); box-shadow: var(--a-shadow);
+  align-items: center; gap: .35rem; }
+nav { position: sticky; top: 0; z-index: 50; padding: .45rem 1rem; }
+.tabs { padding: .45rem .6rem; border-radius: var(--a-radius); margin-bottom: .9rem; }
+nav a, nav button, .tabs a, .tabs button {
+  display: inline-flex; align-items: center; min-height: var(--a-tap); margin: 0; padding: .35rem .9rem;
+  border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--a-text);
+  font-size: 1rem; text-decoration: none; white-space: nowrap; cursor: pointer; }
+nav a:hover, nav button:hover, .tabs a:hover, .tabs button:hover { background: var(--a-accent-soft); }
+nav .active, .tabs a.active { background: var(--a-accent); border-color: var(--a-accent); color: #fff; }
+nav .active:hover, .tabs a.active:hover { background: var(--a-accent); }
+nav .nav-home, .tabs .nav-home, #nav-logout, #btn-logout { border-color: var(--a-line); background: var(--a-panel); }
+
+/* Unterreiter */
+.subtabs, .subnav { border-bottom: 2px solid var(--a-accent); gap: .3rem; }
+.subtabs button, .subnav button { min-height: var(--a-tap); border: 1px solid var(--a-line); border-bottom: 0;
+  border-radius: var(--a-radius) var(--a-radius) 0 0; background: var(--a-panel); }
+.subtabs button.active, .subnav button.active, .bases button.active {
+  background: var(--a-accent); border-color: var(--a-accent); color: #fff; }
+
+/* ---------------------------------------------------------------- Tasten und Felder */
+button { font: inherit; font-size: 1rem; min-height: var(--a-tap); padding: .4rem .95rem; border: 1px solid var(--a-line);
+  border-radius: var(--a-radius); background: var(--a-panel); color: var(--a-text); cursor: pointer;
+  touch-action: manipulation; transition: background .12s, border-color .12s; }
+button:hover:not(:disabled) { border-color: var(--a-accent); background: #f7f9fc; }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: .45; cursor: default; }
+button.small { min-height: 2rem; padding: .2rem .6rem; font-size: .92rem; }
+button.secondary { color: var(--a-muted); }
+input, select, textarea { font: inherit; font-size: 1rem; min-height: var(--a-tap); padding: .35rem .55rem;
+  border: 1px solid var(--a-line); border-radius: 6px; background: #fff; color: var(--a-text); }
+input[type=checkbox], input[type=radio] { min-height: 0; width: 1.15rem; height: 1.15rem; accent-color: var(--a-accent); }
+textarea { min-height: 4.5rem; }
+input:focus, select:focus, textarea:focus, button:focus-visible {
+  outline: 2px solid var(--a-accent); outline-offset: 1px; }
+
+/* ---------------------------------------------------------------- Tabellen */
+table { border-collapse: separate; border-spacing: 0; background: var(--a-panel); border: 1px solid var(--a-line);
+  border-radius: var(--a-radius); }
+tr:first-child > th:first-child { border-top-left-radius: var(--a-radius); }
+tr:first-child > th:last-child { border-top-right-radius: var(--a-radius); }
+th, td { border: 0; border-bottom: 1px solid var(--a-line-soft); padding: .45rem .6rem; }
+th { background: #f1f3f6; color: var(--a-muted); font-weight: 600; font-size: .92rem; }
+tbody tr:last-child td, table > tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background-color: #fafbfd; }
+td.num, th.num, .num { font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- Meldungen, Karten, Hinweise */
+.msg { border-radius: var(--a-radius); padding: .6rem .8rem; }
+.msg.error { background: #fdecea; color: #8a1c13; border: 1px solid #f5c2bd; }
+.msg.info { background: var(--a-accent-soft); color: #14406b; border: 1px solid #bcd2ef; }
+.card, .panel { background: var(--a-panel); border: 1px solid var(--a-line); border-radius: 10px; box-shadow: var(--a-shadow); }
+.note { border-radius: var(--a-radius); }
+.small { color: var(--a-muted); }
+.badge, .tag { border-radius: 999px; padding: .1rem .55rem; }
+#probe { background: var(--a-bad); letter-spacing: .02em; }
+
+/* Eigene Rückfrage-/Hinweisfenster der Seiten */
+#confirm-box .dlg, #ask-box .dlg, .dlg { border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+
+/* ---------------------------------------------------------------- Handy (bis 700 px) */
+@media (max-width: 700px) {
+  :root { --a-tap: 2.9rem; }
+  main { padding: .6rem; }
+  h1 { font-size: 1.3rem; }
+  /* Reiterleiste in einer Zeile, seitlich wischen statt umbrechen */
+  nav, .tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  nav::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
+  nav .grow, .tabs .grow { flex: 0 0 .5rem; }
+  /* Felder mindestens 16 px, damit iOS beim Antippen nicht heranzoomt */
+  input, select, textarea, button { font-size: 16px; }
+  /* breite Tabellen seitlich wischen */
+  table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+}

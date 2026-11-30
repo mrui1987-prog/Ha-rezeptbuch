@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.10.62 – Oberfläche Stufe 2 (Teil 1): einheitliche Admin-Seiten
+- Neues gemeinsames Stylesheet `ui/admin.css` für Rohstoffe, Rezepte, Berechnung, Planer, Ablauf und Waagen (in `UI_FILES`). Jede Seite lädt es nach ihrem eigenen Stil: einheitliche Kopf-/Reiterleiste (weiß, Goldlinie, aktiver Reiter blau, bleibt oben stehen), Tasten und Felder mit gleicher Höhe und Rundung, ruhigere Tabellen, Meldungen, Karten und Fenster.
+- Handy: Reiterleiste in einer Zeile zum Wischen, breite Tabellen seitlich wischen, Felder 16 px (kein Heranzoomen unter iOS).
+- Keine Funktionsänderung, keine API-Änderung, keine Migration.
+
 ## 0.10.61 – Unterrezepte „aus Vorrat“ (Sauerteig, Vorteige, Füllungen)
 
 Wunsch und Entscheidungen Michael 30.11.2026 (Rezept 45, AV-1–AV-8, L1–L13; Konzept `docs/aus-vorrat.md`). Migration **0018**.

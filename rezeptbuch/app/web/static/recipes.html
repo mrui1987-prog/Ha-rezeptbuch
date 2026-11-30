@@ -77,6 +77,15 @@
   #rep-rows .chg { white-space: nowrap; }
   #rep-rows tr.off td { color: #888; background: #f6f6f6; }
 </style>
+<script>
+/* Gemeinsame Admin-Gestaltung (Oberfläche Stufe 2): nach dem eigenen Stil laden; Pfad relativ zur Add-on-Wurzel (Ingress) */
+(function () {
+  var l = document.createElement("link");
+  l.rel = "stylesheet";
+  l.href = location.pathname.replace(/\/admin(\/.*)?$/, "/") + "ui/admin.css";
+  document.head.appendChild(l);
+})();
+</script>
 </head>
 <body>
 <div id="ask-box"><div class="dlg"><p id="ask-text"></p><div class="row" id="ask-buttons"></div></div></div>

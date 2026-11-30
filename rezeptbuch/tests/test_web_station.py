@@ -142,3 +142,13 @@ def test_design_foundation_0_10_57():
     assert start.index("Produktion") < start.index("Lager") < start.index("Verwaltung")
     assert 'href="planer"' in start and 'href="admin/login"' in start
     assert start.count('data-station="') == 2
+
+
+def test_admin_pages_load_shared_style_stufe2():
+    """Oberfläche Stufe 2: jede Admin-Seite lädt ui/admin.css nach ihrem eigenen Stil (Pfad relativ zur Ingress-Wurzel)."""
+    css = (STATIC / "ui" / "admin.css").read_text(encoding="utf-8")
+    assert "--a-accent" in css and "@media (max-width: 700px)" in css
+    for name in ("admin", "recipes", "calc", "planner", "production", "scales"):
+        html = (STATIC / f"{name}.html").read_text(encoding="utf-8")
+        assert '"ui/admin.css"' in html, name
+        assert html.index("ui/admin.css") > html.index("</style>"), name      # nach dem eigenen Stil
