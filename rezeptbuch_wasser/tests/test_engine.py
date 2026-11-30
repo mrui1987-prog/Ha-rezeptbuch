@@ -333,3 +333,69 @@ def test_real_engine_uses_thread(tmp_path):
     store = Store(tmp_path / "x.db")
     eng = Engine(store, ha)
     assert eng.status()["state"] == "idle"
+
+
+# ---- 0.1.3: warm top-up and flow warning ----------------------------------------
+
+def _trim_rig(make_rig, **limits):
+    rig = make_rig(limits=limits)
+    rig.store.save_strand("warm", {"flow_lpm": 20.0, "preflow_l": 0.5})
+    return rig
+
+
+def _ack_when_waiting(rig, after_s=60):
+    def press():
+        assert rig.engine.status()["state"] == "need_ack"
+        rig.engine.ack()
+    rig.ha.at(rig.clock.now + after_s, press)
+
+
+def test_trim_off_by_default_single_warm_step(make_rig):
+    rig = _trim_rig(make_rig)
+    _ack_when_waiting(rig)
+    run = rig.run(rig.engine.start_dose(20, 20))
+    assert [s["strand"] for s in run["steps"]] == ["warm", "cold", "cold"]
+
+
+def test_trim_reruns_warm_when_short(make_rig):
+    rig = _trim_rig(make_rig, warm_first_pct=90.0, warm_trim_min_l=0.2)
+    _ack_when_waiting(rig)
+    run = rig.run(rig.engine.start_dose(20, 20))
+    assert run["status"] == "done"
+    assert [s["strand"] for s in run["steps"]][:2] == ["warm", "warm"]
+    warm_total = sum(s["litres"] for s in run["steps"] if s["strand"] == "warm")
+    planned = run["plan"]["parts"][0]["litres"]
+    assert warm_total == pytest.approx(planned, abs=0.15)      # shortfall made up
+    assert run["result"]["delivered"] == pytest.approx(20.0, abs=0.25)
+    assert len(rig.ha.times_of(TIMER)) >= 4                     # warm, warm, cold (1-2 stages)
+
+
+def test_trim_skipped_when_shortfall_small(make_rig):
+    rig = _trim_rig(make_rig, warm_first_pct=99.0, warm_trim_min_l=5.0)
+    _ack_when_waiting(rig)
+    run = rig.run(rig.engine.start_dose(20, 20))
+    assert [s["strand"] for s in run["steps"]] == ["warm", "cold", "cold"]
+    assert run["result"]["delivered"] == pytest.approx(20.0, abs=0.25)
+
+
+def test_trim_waits_for_ack_before_cold(make_rig):
+    rig = _trim_rig(make_rig, warm_first_pct=99.0, warm_trim_min_l=5.0)
+    ack_at = rig.clock.now + 90
+    rig.ha.at(ack_at, lambda: rig.engine.ack())
+    run = rig.run(rig.engine.start_dose(20, 20))
+    assert run["status"] == "done"
+    assert rig.ha.times_of(TIMER)[1] >= ack_at
+
+
+def test_flow_warning_when_deviating(make_rig):
+    rig = make_rig(limits={"flow_warn_pct": 1.0})
+    rig.store.save_strand("cold", {"flow_lpm": 15.0})
+    rig.run(rig.engine.start_probe("cold", 20))
+    assert NOTIFY in rig.ha.service_names()
+
+
+def test_flow_warning_off_by_default(make_rig):
+    rig = make_rig()
+    rig.store.save_strand("cold", {"flow_lpm": 15.0})
+    rig.run(rig.engine.start_probe("cold", 20))
+    assert NOTIFY not in rig.ha.service_names()

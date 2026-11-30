@@ -486,6 +486,13 @@ class Engine:
         step_id = self.store.add_step(run_id, idx=idx, strand=strand, cmd_s=cmd, status_s=status_s,
                                       z0=z0, z1=z1, litres_raw=litres_raw, litres=litres,
                                       flow_lpm=flow, closure=closure, flag=flag, valid=int(valid))
+        flow_dev = None
+        if valid and cal["flow_lpm"] and cal["flow_lpm"] > 0:
+            flow_dev = abs(flow - cal["flow_lpm"]) / cal["flow_lpm"] * 100.0
+            warn = limits["flow_warn_pct"]
+            if warn > 0 and flow_dev >= warn:  # 0.1.3: tap moved or pressure changed
+                self._notify("notify_flow_dev", strand=strand, pct=round(flow_dev, 1),
+                             flow=round(flow, 2), stored=round(cal["flow_lpm"], 2))
         if valid:
             self.store.recalc_flow(strand, limits["avg_runs"])
         if flag in ("no_reading", "counter_reset"):
@@ -498,7 +505,8 @@ class Engine:
         elif z1 is not None:
             self.store.set_no_reading_streak(0)
         return {"step_id": step_id, "strand": strand, "cmd_s": cmd, "litres": litres,
-                "flow_lpm": flow, "flag": flag, "closure": closure, "valid": valid}
+                "flow_lpm": flow, "flag": flag, "closure": closure, "valid": valid,
+                "flow_dev_pct": flow_dev}
 
     def _force_close(self, dev: Device, limits: dict) -> tuple[bool, float | None]:
         for attempt in range(int(limits["close_retries"])):
@@ -562,6 +570,20 @@ class Engine:
         got2 = s2["litres"] if s2["litres"] is not None else litres_for(cal, s2["cmd_s"])
         return got1 + got2, s1["litres"] is not None and s2["litres"] is not None, idx + 2
 
+    def _await_ack(self, run_id: int, idx: int, strand: str, seconds: float, limits: dict) -> None:
+        """Switch pause after a warm run that needed no re-run: wait for the acknowledgement."""
+        self._set(state="need_ack", run_id=run_id, step=idx, strand=strand, seconds=seconds,
+                  message=msg("switch_to_cold"))
+        start = self.clock.monotonic()
+        while True:
+            if self._stop.is_set():
+                self._ack.clear()
+                raise _Abort("stopped", "stopped")
+            if self._ack.is_set() and self.clock.monotonic() - start >= limits["pause_min_s"]:
+                break
+            self.clock.sleep(limits["poll_s"])
+        self._ack.clear()
+
     def _dose(self, run_id: int, cfg: dict, p: dict) -> dict:
         volume = p["volume"]
         parts = p["parts"]
@@ -578,7 +600,31 @@ class Engine:
             else:  # mixed_same_valve: warm first in one go, acknowledge, then cold
                 warm = next((x for x in parts if x["strand"] == "warm"), None)
                 cold_planned = next((x for x in parts if x["strand"] == "cold"), None)
-                if warm:
+                if warm and cold_planned is not None and cfg["limits"]["warm_first_pct"] < 100.0:
+                    # 0.1.3 (Michael 30.11.): run warm short of the target, measure at once,
+                    # re-run the shortfall with the fresh flow only when it is needed
+                    lim = cfg["limits"]
+                    got, ok, idx = self._part(run_id, idx, "warm",
+                                              warm["litres"] * lim["warm_first_pct"] / 100.0,
+                                              False, cfg, steps=steps)
+                    measured &= ok
+                    missing = warm["litres"] - got
+                    if ok and missing >= lim["warm_trim_min_l"]:
+                        cal = self.store.strands()["warm"]
+                        flow = steps[-1]["flow_lpm"] or cal["flow_lpm"]
+                        t2 = cal["dead_s"] + (missing + cal["offset_l"]) / flow * 60.0
+                        t2 = min(t2, seconds_for(cal, lim["max_volume_l"]))
+                        s2 = self._step(run_id, idx, "warm", t2, cfg,
+                                        pause_min=lim["pause_min_s"], wait_ack=True)
+                        steps.append(s2)
+                        self._check(s2)
+                        got += s2["litres"] if s2["litres"] is not None else litres_for(cal, s2["cmd_s"])
+                        measured &= s2["litres"] is not None
+                        idx += 1
+                    else:
+                        self._await_ack(run_id, idx - 1, "warm", steps[-1]["cmd_s"], lim)
+                    delivered["warm"] = got
+                elif warm:
                     got, ok, idx = self._part(run_id, idx, "warm", warm["litres"], False, cfg,
                                               wait_ack=cold_planned is not None, steps=steps)
                     delivered["warm"] = got
