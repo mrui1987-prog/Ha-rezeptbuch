@@ -7,7 +7,7 @@ pytest.importorskip("httpx")
 
 from app.db import connect  # noqa: E402
 
-from .test_prod_api import H, auth, client, put, recipe  # noqa: E402,F401
+from test_prod_api import H, auth, client, put, recipe  # noqa: E402,F401
 
 
 def make(client, recipe, date, value=1620, **kw):

@@ -164,6 +164,18 @@
   .pre-demand { margin-top: 1.4vh; padding: 1vh 1vw; border-radius: 10px; background: var(--panel); border: 2px solid var(--line); font-size: 3vh; font-weight: 700; }
   .pre-demand.bad { background: #fde8e8; color: #8a1c1c; } .pre-demand .warn { font-size: 2.2vh; font-weight: 600; color: #6b5200; }
   .pre-doughs .cnt { font-size: 3.4vh; font-weight: 700; min-width: 4vw; text-align: center; } .pre-doughs .lbl { font-size: 2.4vh; }
+  /* Produktionsliste (C2-b) */
+  .pl-head { display: flex; gap: 1vw; align-items: center; margin: 1vh 0; flex-wrap: wrap; }
+  .pl-head .grow { flex: 1; } .pl-day { font-size: 2.6vh; font-weight: 600; }
+  .pl-card { display: flex; gap: .8vw; align-items: stretch; margin: .8vh 0; }
+  .pl-card.sub { margin-left: 4vw; } .pl-card.closed { opacity: .7; }
+  .pl-main { flex: 1; text-align: left; display: block; padding: 1vh 1vw; }
+  .pl-top { display: flex; justify-content: space-between; gap: 1vw; } .pl-name { font-size: 2.6vh; font-weight: 600; }
+  .pl-sub { font-size: 2vh; color: var(--muted); margin: .4vh 0; }
+  .pl-state.in_progress { color: var(--ok); font-weight: 600; } .pl-state.done { color: var(--muted); }
+  .pl-move { display: flex; flex-direction: column; gap: .5vh; } .pl-move button { min-width: 7vh; flex: 1; }
+  .pl-before { border: 2px solid #d97706; border-radius: 1vh; padding: .8vh 1vw; margin: 1vh 0; }
+  .pl-closed { margin-top: 1.4vh; } .pl-closed summary { font-size: 2.2vh; padding: 1vh 0; }
   .pre-foot { display: flex; gap: 1vw; margin-top: 1.6vh; }
   .pre-foot button.go, .pre button.go { background: var(--ok); border-color: var(--ok); color: #fff; }
   table.ov tr.short td { background: #fde1e1; } table.ov tr.alert td { background: #fff1cc; } table.ov .stk { font-size: 2vh; }
@@ -200,7 +212,7 @@
   <button type="button" id="b-pause">Pause</button>
   <button type="button" id="b-cancel">Abbruch</button>
   <button type="button" id="b-select">Vorwahl</button>
-  <button type="button" id="b-orders" disabled>Produktionsliste</button>
+  <button type="button" id="b-orders">Produktionsliste</button>
   <button type="button" id="b-compact" class="hidden">Kompakt</button>
   <button type="button" id="b-batches">Chargen</button>
   <button type="button" id="b-planner" class="hidden">Planer</button>
@@ -218,6 +230,7 @@
 </div>
 <script src="../ui/common.js"></script>
 <script src="../ui/preselect.js"></script>
+<script src="../ui/prodlist.js"></script>
 <script>
 "use strict";
 (function () {
@@ -603,15 +616,32 @@
     pause.classList.toggle("on", Boolean(myPaused && !b));
     pause.disabled = !(running || (myPaused && !b));
     $("b-cancel").disabled = !(running || (b && b.status === "paused"));
-    $("b-start").disabled = Boolean(b) || !nextOrder() || !ready();
+    $("b-start").disabled = Boolean(b) || !ready();
     $("b-select").classList.toggle("primary", S.view === "preselect");
+    $("b-orders").classList.toggle("primary", S.view === "orders");
   }
 
   const pre = RBPre.create({
-    st: ST, today: today, info: info, act: act, refresh: refresh, busy: () => Boolean(S.mine),
+    st: ST, today: today, info: info, act: act, refresh: refresh, busy: () => Boolean(S.mine), setLast: (id) => setLast(id),
+    goTo: (v) => { S.view = v; render(); },
+  });
+  // Zuletzt gewählter Auftrag dieser Waage (Vorwahl „In Produktionsliste“ oder Liste „Starten“) – Ziel der Taste „Start“
+  const LAST_KEY = "rb_last_order_" + ST;
+  function getLast() { try { return Number(localStorage.getItem(LAST_KEY)) || null; } catch (e) { return null; } }
+  function setLast(id) { try { localStorage.setItem(LAST_KEY, String(id)); } catch (e) { /* ohne Speicher */ } }
+  function startTarget() {
+    const id = getLast();
+    const o = id && S.orders.find((x) => x.id === id);
+    if (!o || o.status === "done" || o.status === "cancelled" || (o.fixed_station && o.fixed_station !== ST)) return null;
+    const d = o.doughs.find((x) => !x.batch);
+    return d ? { order: o, dough: d } : null;
+  }
+  const lst = RBList.create({
+    st: ST, today: today, act: act, refresh: refresh, busy: () => Boolean(S.mine), setLast: setLast,
     goTo: (v) => { S.view = v; render(); },
   });
   function buildView() {
+    if (S.view === "orders") return { key: "orders|" + JSON.stringify(S.orders.map((o) => [o.id, o.status, o.list_position, o.doughs.map((d) => d.batch && d.batch.status)])), build: (m) => lst.build(m) };
     if (S.view === "preselect") return { key: "preselect", build: (m) => pre.build(m) };
     if (S.view === "batches") return { key: "batches|" + JSON.stringify(S.orders.map((o) => [o.id, o.status, o.doughs.map((d) => d.batch && d.batch.status)])), build: viewBatches };
     const b = S.mine;
@@ -1062,9 +1092,10 @@
   $("b-planner").addEventListener("click", () => { location.href = RB.BASE + "planer"; });
   // C2-a: die Planer-Taste sitzt jetzt in der Vorwahl (unten bleibt die Taste ausgeblendet)
   $("b-select").addEventListener("click", () => { S.view = S.view === "preselect" ? "weigh" : "preselect"; render(); });
+  $("b-orders").addEventListener("click", () => { lst.reset(); S.view = S.view === "orders" ? "weigh" : "orders"; render(); });
   $("b-start").addEventListener("click", (ev) => {
-    const n = nextOrder();
-    if (!n) return;
+    const n = startTarget();
+    if (!n) { lst.reset(); S.view = "orders"; render(); return; }       // kein gewählter Auftrag: Produktionsliste öffnen
     S.view = "weigh";
     act(ev.currentTarget, "orders/" + n.order.id + "/start", { station: ST, dough_index: n.dough.dough_index });
   });

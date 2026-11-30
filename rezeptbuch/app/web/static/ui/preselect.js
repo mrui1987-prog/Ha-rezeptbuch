@@ -29,7 +29,7 @@
   function create(ctx) {
     let main = null;
     let screen = "pick";                                   // pick | amount | overview
-    const P = { recipes: null, groups: null, group: "all", search: "", byName: false, page: 0, plannerOn: false };
+    const P = { recipes: null, groups: null, freq: null, group: "freq", search: "", byName: false, page: 0, plannerOn: false };
     let rec = null, opt = null, f = freshInput(), saved = null;
     let calc = null, calcError = "", calcSeq = 0, calcTimer = null, asking = false;
     let stockMap = {};
@@ -159,15 +159,21 @@
         P.recipes = await RB.api("recipes");
         P.groups = await RB.api("recipe-groups");
       } catch (e) { P.recipes = null; }
+      try { P.freq = (await RB.api("stations/" + ctx.st + "/frequent-recipes")).recipes || []; } catch (e) { P.freq = []; }
+      if (P.group === "freq" && !P.freq.length) P.group = "all";
       try { P.plannerOn = Boolean((await RB.api("settings/planner")).in_preselection); } catch (e) { P.plannerOn = false; }
     }
     function filtered() {
       const q = P.search.trim().toLowerCase();
-      return (P.recipes || []).filter((r) => {
-        if (P.group !== "all" && r.group_id !== P.group) return false;
+      const rank = (r) => (P.freq || []).findIndex((x) => x.id === r.id);
+      const out = (P.recipes || []).filter((r) => {
+        if (P.group === "freq") { if (!(P.freq || []).some((x) => x.id === r.id)) return false; }
+        else if (P.group !== "all" && r.group_id !== P.group) return false;
         if (!q) return true;
         return P.byName ? String(r.name).toLowerCase().includes(q) : String(r.number).startsWith(q);
       });
+      if (P.group === "freq") out.sort((a, b) => rank(a) - rank(b));     // Favoriten zuerst, dann nach Häufigkeit
+      return out;
     }
     function drawPick() {
       main.textContent = "";
@@ -182,6 +188,7 @@
         const b = button(label, P.group === id ? "primary" : "", () => { P.group = id; P.page = 0; drawPick(); });
         tabs.appendChild(b);
       };
+      if ((P.freq || []).length) mkTab("Häufig", "freq");
       mkTab("Alle", "all");
       (P.groups || []).filter((x) => x.recipe_count > 0).forEach((x) => mkTab(x.name, x.id));
       main.appendChild(tabs);
@@ -559,8 +566,10 @@
       }
       busy = false;
       if (start) {
+        if (ctx.setLast) ctx.setLast(order.id);
         await ctx.act(null, "orders/" + order.id + "/start", { station: ctx.st, dough_index: 1 });
       } else {
+        if (ctx.setLast) ctx.setLast(order.id);
         info("Auftrag angelegt: " + rec.number + " " + rec.name + " für " + fmtDay(day) + " (Produktionsliste).");
       }
       await ctx.refresh();

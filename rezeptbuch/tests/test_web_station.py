@@ -120,3 +120,16 @@ def test_every_ui_file_is_served_0_10_57():
     for page in STATIC.glob("*.html"):
         for ref in re.findall(r'(?:src|href)="(?:\.\./)?ui/([^"]+)"', page.read_text(encoding="utf-8")):
             assert client.get(f"/ui/{ref}").status_code == 200, f"{page.name}: /ui/{ref}"
+
+
+def test_production_list_ui_0_10_59():
+    """C2-b: Produktionsliste ist eingebunden, ausgeliefert und die Taste „Start“ öffnet ohne Auswahl die Liste."""
+    html = (STATIC / "station.html").read_text(encoding="utf-8")
+    assert 'src="../ui/prodlist.js"' in html
+    assert 'id="b-orders" disabled' not in html
+    assert "RBList.create" in html and "startTarget()" in html
+    js = (STATIC / "ui" / "prodlist.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in js and "alert(" not in js and "confirm(" not in js
+    assert "orders/open-before" in js and "orders/order" in js and "/overrides" in js
+    pre = (STATIC / "ui" / "preselect.js").read_text(encoding="utf-8")
+    assert "frequent-recipes" in pre and '"Häufig"' in pre and "setLast" in pre
