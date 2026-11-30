@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.10.60 – Oberfläche Stufe 1: Design-Grundlage und neue Startseite
+
+Auftrag Michael 30.11.2026 („grafische Bedienoberfläche“, alle Oberflächen; Konzept `docs/oberflaeche-konzept.md`, Bau 08:54 „viel Vergnügen beim Bauen“).
+- `ui/common.css` um eine Design-Grundlage ergänzt: feste Werte (Abstände, Schriftgrößen mit `clamp()`, Mindesthöhe Taste, Schatten, Gold-Akzent) und Bausteine `rb-page`, `rb-topbar`, `rb-content`, `rb-section-title`, `rb-tiles`/`rb-tile`, `rb-badge`, `rb-hint`. Alle neuen Klassen mit Vorsilbe `rb-`, bestehende Regeln und Seiten unverändert.
+- Pilot **Startseite** (`/`, Stationswahl): Kopfzeile mit Version, Kacheln nach Bereichen (Produktion: Waage 1, Waage 2, **Planen** neu verlinkt; Lager: Inventur nur bei offener Inventur mit Abzeichen, Scannen, Wareneingang; Verwaltung: Admin 🔒). Am Handy zwei Spalten, am Tablet/PC nach Breite. Verhalten unverändert (gespeicherte Station öffnet direkt, `?wahl=1` zeigt die Auswahl).
+- Keine Migration, keine API-Änderung.
+
 ## 0.10.59 – Produktionsliste an der Station (Modul 10 C2-b)
 - Taste „Produktionsliste“: gemeinsame Liste des Tages für beide Waagen mit Tagesnavigation ◀ Heute ▶, Kasten „Noch offen von früher“, Unterrezept-Aufträge eingerückt, Fertig/Abgebrochen eingeklappt. Tippen öffnet die Übersicht aller Zutaten; dort Starten (bei mehreren Teigen Auswahl), Löschen (mit Bestätigung), „Menge nur für diesen Auftrag“ (✎, nur solange kein Teig gestartet ist; die eingetippte Menge steht genau so im Teig, je Teig, die übrigen Zutaten bleiben unverändert, der Teig wird entsprechend größer – Michael 30.11., 11:5x) und „Reihenfolge ändern“ (▲▼, gilt für beide Waagen).
 - Hinweis in den Chargen: Rezept mit „✎ Menge geändert (nur dieser Auftrag)“, unter „Zutaten“ je Zeile „geplant … g“. `GET /batches/{id}` liefert dazu `changed` je Zeile und gesamt. `POST /orders` nimmt keine `overrides` mehr an (Änderung nach dem Anlegen in der Produktionsliste); die Rechnung `POST /calculation` (Modul 06) bleibt unverändert.

@@ -58,3 +58,49 @@ body.locked button:not(.keep) { pointer-events: none; opacity: .35; }
 .notice.grey { background: var(--grey); }
 .notice.orange { background: var(--warn); }
 .notice.blue { background: var(--info); }
+
+/* ================================================================ Design-Grundlage (0.10.60, Oberfläche Stufe 1)
+   Gemeinsame Werte für alle Oberflächen (docs/oberflaeche-konzept.md). Bestehende Regeln oben bleiben unverändert;
+   neue Seiten und umgestellte Seiten nutzen die Bausteine unten. Größen mit clamp(): Handy, Tablet und PC aus einer Regel. */
+:root {
+  --brand: #b8892b;      /* Akzent Gold (Ähren); nur Schmuck, nie Zustand */
+  --shadow: 0 2px 8px rgba(20, 25, 30, .12);
+  --gap: clamp(.6rem, 1.6vw, 1.4rem);
+  --fs-s: clamp(.85rem, 1.6vh, 1.05rem);
+  --fs-m: clamp(1rem, 2.2vh, 1.35rem);
+  --fs-l: clamp(1.25rem, 3vh, 1.9rem);
+  --fs-xl: clamp(1.6rem, 4.4vh, 2.8rem);
+  --tap: 3.2rem;         /* Mindesthöhe einer Taste (≈ 12 mm auf Tablet und Handy) */
+}
+
+/* Seitenrahmen: Kopfzeile + Inhalt */
+.rb-page { min-height: 100%; display: flex; flex-direction: column; }
+.rb-topbar { display: flex; align-items: center; gap: var(--gap); padding: .7rem var(--gap); background: var(--panel);
+  border-bottom: 3px solid var(--brand); box-shadow: var(--shadow); }
+.rb-topbar h1 { margin: 0; font-size: var(--fs-l); flex: 1; }
+.rb-topbar .sub { color: var(--muted); font-size: var(--fs-s); }
+.rb-content { flex: 1; width: 100%; max-width: 72rem; margin: 0 auto; padding: var(--gap); }
+.rb-section-title { margin: 1.2rem 0 .6rem; font-size: var(--fs-m); color: var(--muted); font-weight: 700;
+  text-transform: uppercase; letter-spacing: .04em; }
+.rb-hint { color: var(--muted); font-size: var(--fs-s); }
+
+/* Kacheln: große Flächen, passen sich der Breite an (Handy 1–2 Spalten, Tablet 3–4) */
+.rb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: var(--gap); }
+.rb-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem;
+  min-height: clamp(6.5rem, 16vh, 11rem); padding: .8rem; border: 0; border-radius: var(--radius);
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow); text-decoration: none; text-align: center;
+  font-size: var(--fs-l); font-weight: 700; cursor: pointer; touch-action: manipulation; border-top: 6px solid var(--accent); }
+.rb-tile:active { transform: scale(.98); }
+.rb-tile .ico { font-size: var(--fs-xl); line-height: 1; }
+.rb-tile .note { font-size: var(--fs-s); font-weight: 400; color: var(--muted); }
+.rb-tile.rb-t-prod { border-top-color: var(--ok); }
+.rb-tile.rb-t-lager { border-top-color: var(--accent); }
+.rb-tile.rb-t-admin { border-top-color: var(--grey); }
+.rb-tile.rb-t-alert { border-top-color: var(--warn); }
+.rb-badge { display: inline-block; padding: .1rem .55rem; border-radius: 999px; background: var(--warn); color: #fff;
+  font-size: var(--fs-s); font-weight: 700; }
+
+@media (max-width: 600px) {
+  .rb-tiles { grid-template-columns: repeat(2, 1fr); }
+  .rb-tile { min-height: 6.5rem; font-size: var(--fs-m); }
+}

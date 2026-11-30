@@ -6,35 +6,44 @@
 <title>HA-Rezeptbuch</title>
 <link rel="stylesheet" href="ui/common.css">
 <style>
-  /* Startseite (Modul 10, K10-3): Das Gerät merkt sich seine Station, weil die Ingress-Adresse wechselt. */
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vh; padding: 4vh; }
-  h1 { margin: 0; font-size: 5vh; }
-  p { margin: 0; font-size: 2.6vh; color: var(--muted); text-align: center; }
-  .choice { display: flex; flex-wrap: wrap; justify-content: center; gap: 3vw; }
-  .choice button { font-size: 4vh; font-weight: 700; min-width: 26vw; min-height: 18vh; }
-  a.admin { font-size: 2.4vh; color: var(--accent); }
-  /* Kachel „Scannen“ (Strichcode S1): ohne Station nutzbar, z. B. am iPhone */
-  a.tile { display: flex; align-items: center; justify-content: center; font-size: 4vh; font-weight: 700;
-           min-width: 26vw; min-height: 18vh; border-radius: var(--radius); background: var(--ok); color: #fff;
-           text-decoration: none; }
+  /* Startseite (Modul 10, K10-3; Pilot Design-Grundlage 0.10.60): Das Gerät merkt sich seine Station,
+     weil die Ingress-Adresse wechselt. Aufbau nach Bereichen, Kacheln aus ui/common.css (rb-…). */
+  #wait { padding: 3rem; text-align: center; }
 </style>
 </head>
 <body>
-<h1>HA-Rezeptbuch</h1>
-<div id="wait"><p>Station wird geöffnet …</p></div>
-<div id="pick" class="hidden">
-  <p>Welche Station ist dieses Gerät? Die Auswahl wird auf diesem Gerät gespeichert.<br>
-     Ändern später über Menü 🔒 an der Station.</p>
-  <div class="choice" style="margin-top:3vh">
-    <button type="button" class="primary" data-station="1">Waage 1</button>
-    <button type="button" class="primary" data-station="2">Waage 2</button>
-    <a class="tile" href="scannen">Scannen</a>
-    <a class="tile" href="wareneingang">Waren&shy;eingang</a>
-    <a class="tile hidden" id="tile-inventur" href="inventur" style="background:var(--accent)">Inventur</a>
-  </div>
+<div class="rb-page">
+  <header class="rb-topbar">
+    <h1>HA-Rezeptbuch</h1>
+    <span class="sub num" id="version"></span>
+  </header>
+  <main class="rb-content">
+    <div id="wait" class="rb-hint">Station wird geöffnet …</div>
+    <div id="pick" class="hidden">
+      <p class="rb-hint">Tippe an, wofür dieses Gerät gerade gebraucht wird. Die Wahl einer Waage wird auf diesem Gerät
+        gespeichert (ändern später über Menü 🔒 an der Station).</p>
+
+      <div class="rb-section-title">Produktion</div>
+      <div class="rb-tiles">
+        <button type="button" class="rb-tile rb-t-prod" data-station="1"><span class="ico">⚖️</span>Waage 1</button>
+        <button type="button" class="rb-tile rb-t-prod" data-station="2"><span class="ico">⚖️</span>Waage 2</button>
+        <a class="rb-tile rb-t-prod" href="planer"><span class="ico">🗓️</span>Planen<span class="note">Plan je Tag, Aufträge</span></a>
+      </div>
+
+      <div class="rb-section-title">Lager</div>
+      <div class="rb-tiles">
+        <a class="rb-tile rb-t-alert hidden" id="tile-inventur" href="inventur"><span class="ico">📋</span>Inventur<span class="rb-badge">offen</span></a>
+        <a class="rb-tile rb-t-lager" href="scannen"><span class="ico">📷</span>Scannen</a>
+        <a class="rb-tile rb-t-lager" href="wareneingang"><span class="ico">🚚</span>Waren&shy;eingang</a>
+      </div>
+
+      <div class="rb-section-title">Verwaltung</div>
+      <div class="rb-tiles">
+        <a class="rb-tile rb-t-admin" href="admin/login"><span class="ico">🔒</span>Admin<span class="note">Rohstoffe, Rezepte, Berechnung, Waagen, Ablauf</span></a>
+      </div>
+    </div>
+  </main>
 </div>
-<a class="admin" href="admin/login">Admin-Bereich (Rohstoffe, Rezepte, Berechnung, Waagen, Ablauf)</a>
-<p id="version"></p>
 <script src="ui/common.js"></script>
 <script>
 "use strict";
@@ -56,7 +65,7 @@
   RB.api("stocktakes/open").then((v) => {
     if (v && v.stocktake) document.getElementById("tile-inventur").classList.remove("hidden");
   }).catch(() => {});
-    RB.api("system/info").then((i) => { document.getElementById("version").textContent = "Version " + i.version; }).catch(() => {});
+  RB.api("system/info").then((i) => { document.getElementById("version").textContent = "Version " + i.version; }).catch(() => {});
 })();
 </script>
 </body>

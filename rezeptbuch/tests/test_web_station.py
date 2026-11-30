@@ -133,3 +133,12 @@ def test_production_list_ui_0_10_59():
     assert "orders/open-before" in js and "orders/order" in js and "/overrides" in js
     pre = (STATIC / "ui" / "preselect.js").read_text(encoding="utf-8")
     assert "frequent-recipes" in pre and '"Häufig"' in pre and "setLast" in pre
+def test_design_foundation_0_10_57():
+    # Oberfläche Stufe 1: Bausteine mit Vorsilbe rb-, Startseite nach Bereichen (docs/oberflaeche-konzept.md)
+    css = (STATIC / "ui" / "common.css").read_text(encoding="utf-8")
+    for cls in (".rb-page", ".rb-topbar", ".rb-tiles", ".rb-tile", ".rb-badge", "--tap", "--brand"):
+        assert cls in css
+    start = client.get("/").text
+    assert start.index("Produktion") < start.index("Lager") < start.index("Verwaltung")
+    assert 'href="planer"' in start and 'href="admin/login"' in start
+    assert start.count('data-station="') == 2
