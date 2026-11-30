@@ -336,7 +336,39 @@ def test_new_lines_never_get_review_mark(conn, rm):
 def test_sums_count_direct_flour_only(conn, rm):
     vorteig = make(conn, "Vorteig", items=[line(rm["mehl"], 300), line(rm["wasser"], 300)])
     r = make(conn, "Hauptteig", items=[line(rm["mehl"], 1000), line(rm["wasser"], 600), sub(vorteig["id"], 600)])
-    assert r["sums"] == {"total_g": 2200, "flour_g": 1000, "flour_total_g": 1300}   # 1 300: Teil C2, Modul 06
+    s = r["sums"]
+    assert (s["total_g"], s["flour_g"], s["flour_total_g"]) == (2200, 1000, 1300)   # 1 300: Teil C2, Modul 06
+    assert s["flour_sub_g"] == 300                                                  # aus Vorrat Teil 1
+
+
+# -- Aufschlüsselung der Unterrezepte (aus Vorrat Teil 1, docs/aus-vorrat.md) ----------
+
+def test_sub_detail_rows_flour_mix_and_ta(conn, rm):
+    vorteig = make(conn, "Vorteig", items=[line(rm["mehl"], 300), line(rm["wasser"], 300)])
+    r = make(conn, "Hauptteig", items=[line(rm["mehl"], 1000), line(rm["wasser"], 600), sub(vorteig["id"], 300)])
+    d = r["items"][2]["sub_detail"]
+    # 300 g Vorteig im Hauptteig = 150 g Mehl + 150 g Wasser; Mehl gesamt 1 150 g
+    assert [(row["name"], row["amount_g"], row["depth"]) for row in d["rows"]] == [
+        ("Weizenmehl 550", 150, 1), ("Wasser", 150, 1)]
+    assert d["rows"][0]["flour"] is True and d["rows"][0]["baker_tenths"] == 130      # 150/1 150
+    assert (d["flour_g"], d["flour_tenths"], d["ta"], d["sour"]) == (150, 130, 200, False)
+    s = r["sums"]
+    assert (s["flour_total_g"], s["flour_sub_g"], s["sour_flour_tenths"], s["ta"]) == (1150, 150, None, 165)
+    assert [m["flour_tenths"] for m in s["flour_mix"]] == [1000]
+    assert "sub_detail" not in r["items"][0]
+
+
+def test_sour_flour_counts_group_sauerteig_also_nested(conn, rm):
+    from app.recipes import create_group
+    g = create_group(conn, "SAUERTEIG")
+    sauer = make(conn, "Roggensauer", items=[line(rm["mehl"], 500), line(rm["wasser"], 500)], group_id=g["id"])
+    zwischen = make(conn, "Vorstufe", items=[sub(sauer["id"], 400), line(rm["wasser"], 400)])
+    r = make(conn, "Kornbrot", items=[line(rm["mehl"], 900), sub(zwischen["id"], 400)])
+    # 400 g Vorstufe = 200 g Sauerteig = 100 g Mehl; Mehl gesamt 1 000 g → 10 % versäuert
+    s = r["sums"]
+    assert (s["flour_total_g"], s["sour_flour_g"], s["sour_flour_tenths"]) == (1000, 100, 100)
+    d = r["items"][1]["sub_detail"]
+    assert d["sour"] is False and [row["depth"] for row in d["rows"]] == [1, 2, 2, 1]
 
 
 # -- Prozente (Modul 06 Teil C2, docs/berechnung.md 7.3, R06-13 bis R06-16) -------------

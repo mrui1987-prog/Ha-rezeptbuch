@@ -244,6 +244,88 @@ def _add_percentages(conn: sqlite3.Connection, recipe_id: int, version_id: int, 
         item["share_tenths"] = engine.tenths(Fraction(item["amount_g"]) / total * 100)
         if flour > 0:
             item["baker_tenths"] = engine.tenths(Fraction(item["amount_g"]) / flour * 100)
+    _add_sub_details(conn, tree, items, sums, total, flour)
+
+
+SOUR_GROUP_NAME = "sauerteig"           # Rezeptgruppe für „versäuertes Mehl“ (aus Vorrat AV-7, L10)
+
+
+def sour_recipe_ids(conn: sqlite3.Connection) -> set[int]:
+    """Rezepte der Gruppe, die genau „Sauerteig“ heißt (Groß/Klein egal, L10)."""
+    return {r[0] for r in conn.execute(
+        "SELECT r.id FROM recipe r JOIN recipe_group g ON g.id = r.group_id WHERE lower(g.name) = ?",
+        (SOUR_GROUP_NAME,))}
+
+
+def _flat_sub_rows(sub_items: list[dict], depth: int) -> list[dict]:
+    rows = []
+    for i in sub_items:
+        if i["raw_material"]:
+            m = i["raw_material"]
+            name, number, flour_line = m["name"], m["number"], m["type"] == "flour"
+        else:
+            name, number, flour_line = i["sub_recipe"]["name"], i["sub_recipe"]["number"], False
+        rows.append({"depth": depth, "kind": i["kind"], "number": number, "name": name,
+                     "amount_g": i["target_g"], "exact_g": i["exact_g"], "baker_tenths": i["baker_tenths"],
+                     "flour": flour_line})
+        if i.get("sub"):
+            rows.extend(_flat_sub_rows(i["sub"]["items"], depth + 1))
+    return rows
+
+
+def _add_sub_details(conn, tree, items: list[dict], sums: dict, total: Fraction, flour: Fraction) -> None:
+    """Aufschlüsselung der Unterrezepte für die Rezeptseite (aus Vorrat Teil 1, docs/aus-vorrat.md 3).
+
+    Je Unterrezeptzeile ``sub_detail`` (Zutaten in der Menge, die im Hauptteig landet, mit Bäcker %,
+    Mehl darin, TA); in ``sums`` Mehl aus Unterrezepten, Mehlaufstellung und versäuertes Mehl.
+    Nur Anzeige: gerechnet wird mit dem Rechenkern bei Faktor 1, nichts wird gespeichert.
+    """
+    from ..calculation import engine
+
+    sour_ids = sour_recipe_ids(conn)
+    try:
+        result = engine.calculate(tree, engine.Basis(type="total", target_g=int(total)), piece_hints=False)
+    except (ValidationError, NotFoundError):
+        return
+    by_pos = {i["position"]: i for i in result["items"]}
+    lines = {line.position: line for line in tree.lines}
+
+    def sour_flour(recipe, scale: Fraction) -> Fraction:
+        value = Fraction(0)
+        for line in recipe.lines:
+            if line.sub is None:
+                continue
+            sub_total = engine.total_g(line.sub)
+            if sub_total == 0:
+                continue
+            part = scale * line.amount_g / sub_total
+            if line.sub.id in sour_ids:
+                value += engine.flour_g(line.sub) * part
+            else:
+                value += sour_flour(line.sub, part)
+        return value
+
+    for item in items:
+        if item["type"] != "sub_recipe":
+            continue
+        line, calc = lines.get(item["position"]), by_pos.get(item["position"])
+        if line is None or line.sub is None or calc is None or not calc.get("sub"):
+            continue
+        sub_total, sub_flour = engine.total_g(line.sub), engine.flour_g(line.sub)
+        flour_in = Fraction(line.amount_g) * sub_flour / sub_total if sub_total else Fraction(0)
+        item["sub_detail"] = {
+            "rows": _flat_sub_rows(calc["sub"]["items"], 1),
+            "flour_g": engine.round_half_up(flour_in),
+            "flour_tenths": engine.tenths(flour_in / flour * 100) if flour > 0 else None,
+            "ta": engine.round_half_up(sub_total / sub_flour * 100) if sub_flour > 0 else None,
+            "sour": line.sub.id in sour_ids,
+        }
+    sums["flour_sub_g"] = sums["flour_total_g"] - sums["flour_g"]
+    sums["flour_mix"] = result["flour_mix"]
+    sour = sour_flour(tree, Fraction(1))
+    sums["sour_flour_g"] = engine.round_half_up(sour) if sour > 0 else None
+    sums["sour_flour_tenths"] = engine.tenths(sour / flour * 100) if sour > 0 and flour > 0 else None
+    sums["ta"] = engine.round_half_up(total / flour * 100) if flour > 0 else None
 
 
 def _versions(conn: sqlite3.Connection, recipe_id: int, current_id: int | None) -> list[dict]:

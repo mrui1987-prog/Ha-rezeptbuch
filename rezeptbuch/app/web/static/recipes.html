@@ -24,6 +24,10 @@
   tr.archived td { color: #888; background: #f3f3f3; }
   tr.sub td { background: #eef5ff; }
   tr.review td { background: #fff7e0; }
+  tr.subdetail td { background: #f6f9ff; color: #334; font-size: .92rem; }
+  tr.subdetail td.flour { font-weight: bold; }
+  .mixbox { margin: .3rem 0 0; }
+  .mixbox table { width: auto; }
   .hidden { display: none !important; }
   #probe { background: #c62828; color: #fff; font-weight: bold; text-align: center; padding: .6rem; }
   nav { display: flex; flex-wrap: wrap; gap: .3rem; background: #fff; border-bottom: 1px solid #ccc; padding: .4rem 1rem; }
@@ -181,6 +185,7 @@
       </div>
       <button type="button" id="item-add">Zeile hinzufügen</button>
       <p id="sums" class="small"></p>
+      <div id="sums-mix" class="mixbox small"></div>
     </div>
 
     <div class="toolbar">
@@ -1001,6 +1006,11 @@ function renderItems() {
 
     updateHint(); updateTolPlaceholder();
     body.appendChild(tr);
+    if (it.type === "sub_recipe" && saved && saved.sub_detail) {
+      const key = "e" + it.id;
+      refCell.appendChild(subToggle(key, saved.sub_detail, renderItems));
+      if (subOpen.has(key)) subRows(saved.sub_detail, 2, 4).forEach((r) => body.appendChild(r));
+    }
   });
 }
 
@@ -1013,14 +1023,61 @@ function moveItem(idx, dir) {
 
 $("item-add").addEventListener("click", () => { rec.items.push(newItem()); markDirty(); renderItems(); });
 
+function fmtG(v) { return Number(v).toLocaleString("de-DE"); }
+
+// Aufschlüsselung der Unterrezepte (aus Vorrat Teil 1, docs/aus-vorrat.md): Zutaten in der Menge,
+// die im Hauptteig landet, mit Bäcker % (bezogen auf das Mehl gesamt des Hauptteigs)
+const subOpen = new Set();
+function subToggle(key, detail, rerender) {
+  const open = subOpen.has(key);
+  const parts = [(open ? "▾ " : "▸ ") + "Zutaten"];
+  if (detail.flour_g) parts.push("Mehl " + fmtG(detail.flour_g) + " g");
+  if (detail.ta) parts.push("TA " + detail.ta);
+  if (detail.sour) parts.push("Sauerteig");
+  const b = button(parts.join(" · "), () => { if (open) subOpen.delete(key); else subOpen.add(key); rerender(); }, "small");
+  b.title = "Zutaten des Unterrezepts in der Menge, die im Hauptteig landet";
+  return b;
+}
+function subRows(detail, lead, tail) {
+  return detail.rows.map((r) => {
+    const tr = el("tr"); tr.className = "subdetail";
+    for (let i = 0; i < lead; i++) td(tr, "");
+    const name = td(tr, "› ".repeat(r.depth) + r.number + " – " + r.name + (r.kind === "hand" ? " (Handzugabe)" : "")
+      + (r.kind === "sub_recipe" ? " (Unterrezept)" : ""));
+    if (r.flour) name.classList.add("flour");
+    td(tr, fmtG(r.amount_g), "num"); td(tr, "", "num"); td(tr, fmtPct(r.baker_tenths), "num");
+    for (let i = 0; i < tail; i++) td(tr, "");
+    return tr;
+  });
+}
+function sumsText(s, knead) {
+  const parts = ["Gesamtgewicht " + fmtG(s.total_g) + " g"];
+  if (s.flour_total_g === null || s.flour_total_g === undefined) parts.push("Mehl direkte Zeilen " + fmtG(s.flour_g) + " g");
+  else if (s.flour_sub_g) parts.push("Mehl gesamt " + fmtG(s.flour_total_g) + " g = " + fmtG(s.flour_g) + " g direkt + "
+    + fmtG(s.flour_sub_g) + " g aus Unterrezepten");
+  else parts.push("Mehl gesamt " + fmtG(s.flour_total_g) + " g");
+  if (s.sour_flour_tenths) parts.push("versäuertes Mehl " + fmtPct(s.sour_flour_tenths) + " % (" + fmtG(s.sour_flour_g) + " g)");
+  if (s.ta) parts.push("TA " + s.ta);
+  if (knead) parts.push("Knetzeit " + knead);
+  return parts.join(" · ");
+}
+function mixBox(box, s) {
+  box.textContent = "";
+  if (!s.flour_mix || s.flour_mix.length < 2 && !s.flour_sub_g) return;
+  box.appendChild(el("b", "Mehlaufstellung (alle Ebenen, Summe 100 %)"));
+  const t = el("table");
+  s.flour_mix.forEach((m) => {
+    const tr = el("tr"); td(tr, m.name); td(tr, fmtPct(m.flour_tenths) + " %", "num"); t.appendChild(tr);
+  });
+  box.appendChild(t);
+}
+
 function renderSums() {
-  if (!loaded || rec.id === null) { $("sums").textContent = ""; return; }
+  if (!loaded || rec.id === null) { $("sums").textContent = ""; $("sums-mix").textContent = ""; return; }
   const s = loaded.sums;
-  const total = s.flour_total_g === null || s.flour_total_g === undefined ? "" :
-    ", Mehl gesamt (mit Unterrezepten) " + s.flour_total_g + " g";
-  $("sums").textContent = "Gespeicherter Stand: Gesamtgewicht " + s.total_g + " g, Mehl direkte Zeilen " + s.flour_g + " g" + total +
-    (loaded.knead ? " · Knetzeit " + loaded.knead : "") + ". Anteil und Bäckerprozent beziehen sich auf den gespeicherten Stand" +
+  $("sums").textContent = "Gespeicherter Stand: " + sumsText(s, loaded.knead) + ". Anteil und Bäckerprozent beziehen sich auf den gespeicherten Stand" +
     (s.flour_total_g === 0 ? "; ohne Mehl kein Bäckerprozent." : " (Bäckerprozent auf Mehl gesamt).");
+  mixBox($("sums-mix"), s);
 }
 
 // Felder des Kopfs
@@ -1346,9 +1403,7 @@ async function viewVersion(no) {
     box.appendChild(el("h2", v.display_name + " – nur ansehen"));
     const facts = [];
     if (v.knead) facts.push("Knetzeit " + v.knead);
-    facts.push("Gesamtgewicht " + v.sums.total_g + " g, Mehl " + v.sums.flour_g + " g" +
-      (v.sums.flour_total_g !== null && v.sums.flour_total_g !== undefined && v.sums.flour_total_g !== v.sums.flour_g
-        ? " (mit Unterrezepten " + v.sums.flour_total_g + " g)" : ""));
+    facts.push(sumsText(v.sums, null));
     if (v.note) facts.push("Hinweis (" + (v.note_display === "start" ? "am Anfang und am Ende" : "nur am Ende") + "): " + v.note);
     box.appendChild(el("p", facts.join(" · "), "small"));
     const compare = Array.isArray(v.current_only);
@@ -1376,6 +1431,11 @@ async function viewVersion(no) {
       td(tr, fmtTol(i.tolerance)); td(tr, i.step_no ? i.step_no + ". " + (steps[i.step_no] || "") : "");
       td(tr, i.needs_review ? "*" : "");
       table.appendChild(tr);
+      if (i.type === "sub_recipe" && i.sub_detail) {
+        const key = "v" + no + "-" + i.position;
+        tr.children[1].appendChild(subToggle(key, i.sub_detail, () => viewVersion(no)));
+        if (subOpen.has(key)) subRows(i.sub_detail, 1, 3).forEach((r) => table.appendChild(r));
+      }
     });
     if (compare) {
       v.current_only.forEach((c) => {
@@ -1389,6 +1449,7 @@ async function viewVersion(no) {
       });
     }
     const wrap = el("div", null, "scroll"); wrap.appendChild(table); box.appendChild(wrap);
+    const mixDiv = el("div", null, "mixbox small"); mixBox(mixDiv, v.sums); box.appendChild(mixDiv);
     if (!v.current) box.appendChild(button("Diese Version wiederherstellen", () => restoreVersion(no), ""));
     box.appendChild(button("Schließen", () => show("version-view", false), ""));
     show("version-view", true);
