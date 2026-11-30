@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.54 – Inventur: Hinweise in der Vorschau (Nachtlauf 30.11.)
+- „An fremdem Ort gezählt“ erscheint nicht mehr bei Rohstoffen ohne Stammlagerort.
+- Neuer Hinweis „Buchbestand negativ“ (Wert zählt dabei weiter als 0).
+
 ## 0.10.53 – Planer: „Zusatzauftrag anlegen“ zeigt nur die Zusatzmenge
 
 Entscheidung Michael 30.11.2026, 00:27: Die Wahl „Nur Unterschied dazu“ heißt jetzt **„Zusatzauftrag anlegen“**. Jeder Auftrag zeigt nur, was für ihn eingetragen wurde: Wird derselbe Auftrag von 100 auf 150 Stück erhöht, zeigt der Zusatzauftrag unter „Artikel“ **50 Stück** (nicht 150) und nur seine Gramm. Der alte Auftrag bleibt unverändert. Mehrere Zusätze zählen sich zusammen (100 + 50, dann 170 → der zweite Zusatz zeigt 20 Stück). Getrennt angelegte Aufträge (Auftrag 1, Auftrag 2) bleiben getrennt; zusammengefasst wird nur, was man im Planer ausdrücklich zusammenfasst. Nur Anzeige und Text; die Teigmengen ändern sich nicht. Neuer Test in `test_planner.py`.

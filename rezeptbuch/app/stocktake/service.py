@@ -417,8 +417,10 @@ def _hints(r, locs: list[dict], mine: list[dict], book_now) -> list[str]:
     """Hinweise der Vorschau (docs/inventur.md 6)."""
     out = []
     own = {loc["id"] for loc in locs}
-    if any(c["location_id"] is not None and c["location_id"] not in own for c in mine):
-        out.append("an fremdem Ort gezählt")
+    if own and any(c["location_id"] is not None and c["location_id"] not in own for c in mine):
+        out.append("an fremdem Ort gezählt")           # ohne Stammlagerort gibt es keinen „fremden“ Ort
+    if book_now is not None and book_now < 0:
+        out.append("Buchbestand negativ")
     per_place: dict = {}
     for c in mine:
         per_place.setdefault(c["location_id"], set()).add(c["device_id"] or "?")

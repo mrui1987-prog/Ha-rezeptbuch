@@ -153,6 +153,18 @@ def test_foreign_location_hint(conn):
     assert "an fremdem Ort gezählt" in line(conn, s["id"], rid)["hints"]
 
 
+def test_no_foreign_hint_without_home_location_and_negative_hint(conn):
+    b = location(conn, "Kühlhaus")
+    free = tracked(conn, 1, "Salz", 25000)                              # ohne Stammlagerort
+    neg = tracked(conn, 2, "Quark", 1000)
+    conn.execute("UPDATE raw_material SET stock_g = -500 WHERE id = ?", (neg,))
+    s = st.create(conn, {"name": "Inventur"})
+    st.add_count(conn, {"raw_material_id": free, "location_id": b, "packs": 1})
+    assert "an fremdem Ort gezählt" not in line(conn, s["id"], free)["hints"]
+    ln = line(conn, s["id"], neg)
+    assert "Buchbestand negativ" in ln["hints"] and ln["value_qty"] == 0
+
+
 # -- K03-68 / K03-70 ------------------------------------------------------------------------
 
 def test_counted_without_tracking_starts_unless_unchecked(conn):
