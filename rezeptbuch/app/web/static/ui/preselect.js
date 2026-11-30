@@ -426,7 +426,7 @@
             });
           });
           name.appendChild(tog);
-          name.appendChild(document.createTextNode(" " + item.sub_recipe.name + " (Unterrezept)"));
+          name.appendChild(document.createTextNode(" " + item.sub_recipe.name + (item.from_stock ? " (aus Vorrat, wird gewogen)" : " (Unterrezept)")));
         } else {
           const rm = item.raw_material;
           name.appendChild(document.createTextNode(rm.station_name || rm.name));

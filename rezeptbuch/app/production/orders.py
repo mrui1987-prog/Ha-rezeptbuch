@@ -19,7 +19,7 @@ from ..errors import ConflictError, NotFoundError, ValidationError
 from .common import check_date, local_today, require_confirm, station_row
 
 ORDER_ONLY = ("fixed_station", "planned_date")
-EXTRA_COLUMNS = ("surcharge_tenths", "surcharge_g", "carryover_of_order_id")
+EXTRA_COLUMNS = ("surcharge_tenths", "surcharge_g", "carryover_of_order_id", "stock_for_date")
 
 
 def _recipe_row(conn: sqlite3.Connection, recipe_id: int) -> sqlite3.Row:

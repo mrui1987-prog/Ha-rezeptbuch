@@ -65,7 +65,8 @@ def overview(conn: sqlite3.Connection, order_id: int) -> dict:
         items = [{"position": i["position"], "step_name": i["step_name"], "kind": i["kind"],
                   "name": (i["raw_material"] or {}).get("name") or (i["sub_recipe"] or {}).get("name"),
                   "base_g": i["base_g"], "target_g": i["target_g"], "overridden": i["overridden"],
-                  "planned_g": i.get("planned_g"), "editable": i["kind"] != "hand"}
+                  "planned_g": i.get("planned_g"), "editable": i["kind"] != "hand",
+                  "from_stock": bool(i.get("from_stock"))}
                  for i in result["items"]]
         doughs.append({"dough_index": index, "items": items, "sum_g": sum(i["target_g"] for i in items),
                        "planned_sum_g": sum(i["planned_g"] if i["planned_g"] is not None else i["target_g"]

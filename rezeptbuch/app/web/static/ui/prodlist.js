@@ -193,7 +193,7 @@
         const body = el("tbody");
         d.items.forEach((i) => {
           const tr = el("tr");
-          tr.appendChild(el("td", (i.kind === "sub_recipe" ? "+ " : "") + (i.name || "?") + (i.overridden ? " ✎" : "")));
+          tr.appendChild(el("td", (i.kind === "sub_recipe" && !i.from_stock ? "+ " : "") + (i.name || "?") + (i.from_stock ? " (aus Vorrat)" : "") + (i.overridden ? " ✎" : "")));
           tr.appendChild(el("td", fmtG(i.target_g), "r"));
           tr.appendChild(el("td", i.overridden && i.planned_g !== null ? fmtG(i.planned_g) : "", "r"));
           const cell = el("td");

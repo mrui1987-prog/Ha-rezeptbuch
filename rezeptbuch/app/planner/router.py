@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends
 
 from ..auth.dependencies import require_admin
 from ..deps import get_db
-from . import service
+from . import service, stock_plan
 
 router = APIRouter(prefix="/api/v1", tags=["planner"])
 
@@ -45,6 +45,19 @@ def stock_needs(day: str, db: sqlite3.Connection = Depends(get_db)):
 @router.post("/plans/{day}/stock-booking")
 def book_stock(day: str, payload: dict = Body(default={}), db: sqlite3.Connection = Depends(get_db)):
     return service.book_stock(db, day, payload)
+
+
+# -- Tagesansatz „aus Vorrat“ (docs/aus-vorrat.md Teil 3), ohne PIN wie der Planer ------------------
+
+@router.get("/stock-plan/{day}")
+def stock_plan_overview(day: str, recipe_id: int | None = None, db: sqlite3.Connection = Depends(get_db)):
+    return stock_plan.overview(db, day, recipe_id)
+
+
+@router.post("/stock-plan/{day}/{recipe_id}")
+def stock_plan_apply(day: str, recipe_id: int, payload: dict = Body(default={}),
+                     db: sqlite3.Connection = Depends(get_db)):
+    return stock_plan.apply(db, day, recipe_id, payload)
 
 
 @router.post("/plan-runs")

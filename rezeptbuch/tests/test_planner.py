@@ -340,3 +340,16 @@ def test_pieces_and_wholes_in_orders(conn, world):
     assert any(a["name"] == "Kirsch-Nusstasche" and a["pieces"] == 60 and a["wholes"] is None for a in arts)
     oid = next(o["id"] for o in orders if any(a["name"] == "Kirschstreusel" for a in o["articles"]))
     assert plan.order_articles(conn, oid)["articles"][0]["whole_text"].endswith("Ganze à 12 (4 Stück übrig)")
+
+
+def test_from_stock_recipe_goes_to_tagesansatz_not_order(conn, world):
+    """aus Vorrat L1: Stücklistenzeile eines Rezepts „aus Vorrat“ wird kein eigener Auftrag, sondern Tagesbedarf."""
+    from app.planner import stock_plan
+    rs.set_planning(conn, world["kirsch"], {"from_stock": True})
+    plan.save_plan(conn, FR, {"lines": [{"article_id": world["tasche"], "order_no": 1, "pieces": 60},
+                                         {"article_id": world["zopf"], "pieces": 2}]})
+    prev = plan.preview(conn, [FR], plan.clean_choices({}))
+    assert world["kirsch"] not in {e["recipe_id"] for e in prev["entries"]}
+    assert [(f["name"], f["amount_g"]) for f in prev["from_stock"]] == [("Kirschfüllung", 1800)]
+    row = next(r for r in stock_plan.overview(conn, FR)["rows"] if r["recipe_id"] == world["kirsch"])
+    assert (row["demand_g"], row["sources"][0]["kind"], row["ansatz_date"]) == (1800, "plan", "2026-11-26")

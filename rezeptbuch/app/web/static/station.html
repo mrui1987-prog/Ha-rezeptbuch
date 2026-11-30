@@ -704,6 +704,8 @@
     // Endgültig weglassen nur noch in der Übersicht.
     const skipBtn = () => btn("Zutat überspringen", "skip", skipCurrent);
 
+    // aus Vorrat (L6, AV-5): Hinweis, wenn der Ansatz noch nicht fertig ist oder nicht reicht – keine Sperre
+    if (cur.stock_hint) area.appendChild(el("div", cur.stock_hint, "hint yellow"));
     if (isHand() && cur.kind === "weigh") {
       // Betriebsart Handquittung (M09-15): Zutat von Hand abmessen, antippen = Ist gleich Soll
       area.appendChild(el("div", "Von Hand abmessen: " + g(cur.rest_target_g) + " (± " + g(cur.tolerance_g) + ")", "big-msg"));
@@ -843,7 +845,7 @@
     b.items.forEach((it) => {
       const tr = el("tr", null, it.done ? "done" : (it.position === b.current_position ? "current pick" : "pick"));
       tr.appendChild(el("td", it.position));
-      let name = (it.item_type === "sub_recipe" ? "+ " : "") + it.name;
+      let name = (it.item_type === "sub_recipe" && !it.from_stock ? "+ " : "") + it.name;
       if (it.unit_label && it.units_target) name += " (" + it.units_target + " × " + it.unit_label + " + " + g(it.rest_target_g) + ")";
       tr.appendChild(el("td", name));
       tr.appendChild(el("td", g(it.target_g), "r"));

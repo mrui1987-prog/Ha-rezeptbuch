@@ -498,7 +498,16 @@ def preview(conn: sqlite3.Connection, dates: list[str], choices: dict, *, subtra
     """Vorschau. ``subtract``: ``replace`` (gestartete/fertige abziehen) oder ``delta`` (alle angelegten abziehen)."""
     dem = demand(conn, dates)
     cache: dict = {}
-    parts = dem["parts"]
+    # Rezepte „aus Vorrat“: kein eigener Auftrag aus der Stückliste, die Menge geht in den Tagesansatz (L1)
+    from .stock_plan import stock_recipe_ids
+    stock_ids = stock_recipe_ids(conn)
+    from_stock = []
+    for (rid, day, no), p in sorted(dem["parts"].items(), key=lambda kv: (kv[0][1], kv[0][2])):
+        if rid in stock_ids:
+            info = _recipe_info(conn, rid, cache)
+            from_stock.append({"recipe_id": rid, "number": info["number"], "name": info["name"], "date": day,
+                               "order_no": no, "amount_g": _ceil(p["grams"])})
+    parts = {k: v for k, v in dem["parts"].items() if k[0] not in stock_ids}
     key_of = {part_key(*k): k for k in parts}
     groups: list[list[str]] = []
     used: set[str] = set()
@@ -621,7 +630,7 @@ def preview(conn: sqlite3.Connection, dates: list[str], choices: dict, *, subtra
                     "unit_label": r["unit_label"], "stock_g": r["stock_g"], "stock_managed": r["stock_g"] is not None,
                     "short": r["stock_g"] is not None and r["stock_g"] - (grams - booked) < 0, "booked_g": booked})
     return {"dates": dates, "errors": dem["errors"], "hints": hints, "days": out_days, "raw": raw,
-            "entries": result_entries}
+            "entries": result_entries, "from_stock": from_stock}
 
 
 def _entry_out(e: dict, info: dict) -> dict:

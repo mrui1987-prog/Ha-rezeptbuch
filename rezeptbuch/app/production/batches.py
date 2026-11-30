@@ -163,6 +163,13 @@ def get_batch(conn: sqlite3.Connection, batch_id: int, runner: ProductionRunner 
         "FROM recipe_version v JOIN recipe r ON r.id = v.recipe_id WHERE v.id = ?",
         (row["recipe_version_id"],)).fetchone()
     items = [_item_dict(i) for i in _item_rows(conn, batch_id)]
+    for item in items:
+        # aus Vorrat (L6, AV-5): Hinweis zur aktuellen Zeile, nie eine Sperre
+        item["stock_hint"] = None
+        if item["from_stock"] and not item["done"] and item["position"] == row["current_position"]:
+            from ..planner.stock_plan import line_hint
+            day = conn.execute("SELECT planned_date FROM production_order WHERE id = ?", (row["order_id"],)).fetchone()[0]
+            item["stock_hint"] = line_hint(conn, item["stock_recipe_id"], day)
     changed = changed_amounts(conn, row["order_id"], row["dough_index"])
     for item in items:
         c = changed.get(item["position"])

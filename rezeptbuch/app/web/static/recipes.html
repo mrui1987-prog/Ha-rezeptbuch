@@ -219,6 +219,12 @@
       <div><label class="inline"><input id="pl-preproduce" type="checkbox"> darf vorproduziert werden (Planer bietet Vorproduktion für mehrere Tage an)</label></div>
       <div><label class="inline">Abwiegezuschlag <input id="pl-surcharge" type="text" inputmode="decimal" style="width:5rem" placeholder="leer"> %</label>
         <span class="small">z. B. 1,2 – Vorgabe für die Plus-Taste im Planer, dort änderbar; 0 bis 20 %, eine Nachkommastelle</span></div>
+      <div style="margin-top:.5rem"><label class="inline"><input id="pl-from-stock" type="checkbox"> aus Vorrat</label>
+        <span class="small">– steht dieses Rezept als Unterrezept in einem anderen Rezept (z. B. Sauerteig, Füllung), wird es dort
+        <b>gewogen</b> statt als eigener Auftrag angelegt; der Planer zählt den Tagesbedarf zu einem Ansatz zusammen.
+        Mit „darf vorproduziert werden“ schlägt er den Ansatz am Produktionstag davor vor.</span></div>
+      <div><label class="inline">Toleranz beim Entnehmen ± <input id="pl-stock-tol" type="text" inputmode="numeric" style="width:5rem" placeholder="20"> g</label>
+        <span class="small">leer = 20 g</span></div>
       <div class="toolbar"><button type="button" id="pl-save">Planung speichern</button></div>
       <div id="pl-msg" class="msg hidden" role="alert"></div>
     </div>
@@ -1636,6 +1642,12 @@ async function loadGroups() {
       td(tr, name);
       td(tr, g.recipe_count + (g.recipe_count_all > g.recipe_count ? " (+" + (g.recipe_count_all - g.recipe_count) + " archiviert)" : ""), "num");
       const actions = el("td");
+      if (g.protected) {
+        // aus Vorrat L10: zählt für „versäuertes Mehl“, nicht umbenennen oder löschen
+        name.disabled = true;
+        actions.appendChild(el("span", "geschützt – zählt für „versäuertes Mehl“", "small"));
+        tr.appendChild(actions); body.appendChild(tr); return;
+      }
       actions.appendChild(button("Umbenennen", async () => {
         try { await api("admin/recipe-groups/" + g.id, { method: "PATCH", body: { name: name.value } }); await loadGroups(); showMsg("group-msg", "Gruppe umbenannt.", "info"); }
         catch (err) { handleError(err, "group-msg"); }
@@ -1921,14 +1933,18 @@ function renderPlanning() {
   $("pl-preproduce").checked = loaded.preproduce === true;
   const t = loaded.weigh_surcharge_tenths;
   $("pl-surcharge").value = t === null || t === undefined ? "" : String(t / 10).replace(".", ",");
+  $("pl-from-stock").checked = loaded.from_stock === true;
+  $("pl-stock-tol").value = loaded.stock_tolerance_g === undefined ? "" : String(loaded.stock_tolerance_g);
 }
 $("pl-save").addEventListener("click", async () => {
   if (!loaded) return;
   $("pl-save").disabled = true;
   try {
     const fresh = await api("admin/recipes/" + loaded.id + "/planning", { method: "PUT",
-      body: { preproduce: $("pl-preproduce").checked, weigh_surcharge: $("pl-surcharge").value } });
+      body: { preproduce: $("pl-preproduce").checked, weigh_surcharge: $("pl-surcharge").value,
+              from_stock: $("pl-from-stock").checked, stock_tolerance_g: $("pl-stock-tol").value } });
     loaded.preproduce = fresh.preproduce; loaded.weigh_surcharge_tenths = fresh.weigh_surcharge_tenths;
+    loaded.from_stock = fresh.from_stock; loaded.stock_tolerance_g = fresh.stock_tolerance_g;
     renderPlanning();
     showMsg("pl-msg", "Planung gespeichert.", "info");
   } catch (err) { handleError(err, "pl-msg"); }

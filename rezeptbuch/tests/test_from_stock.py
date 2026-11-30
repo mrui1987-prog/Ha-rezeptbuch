@@ -163,3 +163,108 @@ def test_check_sub_started_sub_order_keeps_old_behaviour(conn, recipes, runner, 
     batches.check_sub(conn, batch["id"], st(position=1, confirm=True), runner)
     assert orders.get_order(conn, sub_id)["status"] == "in_progress"
     assert stock_of(conn, managed["roggen"]) == 100000
+
+
+# -- Teil 3: Tagesansatz (AV-D/E, L1–L5, L11) --------------------------------------------------------
+
+from app.planner import stock_plan  # noqa: E402
+from app.recipes.service import set_batch_sizes  # noqa: E402
+
+MON, SAT = "2026-11-23", "2026-11-21"
+
+
+def row_of(conn, day, rid):
+    rows = [r for r in stock_plan.overview(conn, day)["rows"] if r["recipe_id"] == rid]
+    return rows[0] if rows else None
+
+
+def test_tagesansatz_counts_orders_creates_and_adjusts(conn, recipes):
+    set_planning(conn, recipes["vorteig"], {"from_stock": True})
+    unlock(conn, recipes["vorteig"])
+    orders.create_order(conn, total(recipes["misch"], 2500))
+    orders.create_order(conn, total(recipes["misch"], 2500))
+    orders.create_order(conn, total(recipes["brot"], 1620))
+    r = row_of(conn, TODAY, recipes["vorteig"])
+    assert (r["demand_g"], r["state"], r["ansatz_date"], r["hint"]) == (2000, "none", TODAY, "noch kein Ansatz angelegt")
+    assert [s["amount_g"] for s in r["sources"]] == [1000, 1000]
+    assert r["options"]["exact"]["target_g"] == 2000 and "up" not in r["options"]        # ohne Obergrenze
+    r = stock_plan.apply(conn, TODAY, recipes["vorteig"], {"mode": "exact"})["rows"][0]
+    assert (r["state"], r["ansatz_g"], r["open_g"], r["hint"]) == ("open", 2000, 0, None)
+    ansatz = orders.get_order(conn, r["existing"][0]["order_id"])
+    assert ansatz["planned_date"] == TODAY and ansatz["recipe"]["name"] == "Vorteig"
+    # Nachzügler vor dem Start: anpassen ersetzt den offenen Ansatz (L3)
+    orders.create_order(conn, total(recipes["misch"], 2500))
+    r = row_of(conn, TODAY, recipes["vorteig"])
+    assert (r["demand_g"], r["open_g"], r["base_g"]) == (3000, 1000, 3000)
+    r = stock_plan.apply(conn, TODAY, recipes["vorteig"], {"mode": "exact"})["rows"][0]
+    assert (r["ansatz_g"], len(r["existing"])) == (3000, 1)
+    # der Ansatz selbst zählt nicht als Verbraucher
+    assert row_of(conn, TODAY, recipes["vorteig"])["demand_g"] == 3000
+
+
+def test_tagesansatz_rest_and_late_order_after_start(conn, recipes, runner, hub):
+    set_planning(conn, recipes["vorteig"], {"from_stock": True})
+    unlock(conn, recipes["vorteig"])
+    set_batch_sizes(conn, recipes["vorteig"], [{"label": "Eimer", "kind": "weight", "value": 1500, "is_limit": True}])
+    orders.create_order(conn, total(recipes["misch"], 2500))
+    orders.create_order(conn, total(recipes["misch"], 2500))
+    r = row_of(conn, TODAY, recipes["vorteig"])
+    opts = r["options"]
+    assert (opts["up"]["target_g"], opts["down"]["target_g"], opts["down"]["rest_g"], opts["drop"]["rest_g"]) == (
+        3000, 1500, 500, 2000)
+    r = stock_plan.apply(conn, TODAY, recipes["vorteig"], {"mode": "down"})["rows"][0]
+    assert (r["ansatz_g"], r["rest_g"], r["open_g"], r["hint"]) == (1500, 500, 0, None)     # L2: kein Hinweis
+    hub.put(1, 0)
+    start(conn, runner, r["existing"][0]["order_id"])                                       # Ansatz läuft
+    orders.create_order(conn, total(recipes["misch"], 2500))
+    r = row_of(conn, TODAY, recipes["vorteig"])
+    assert (r["state"], r["open_g"], r["hint"], r["base_g"]) == ("started", 1000, "1000 g mehr Bedarf als angesetzt", 1000)
+    r = stock_plan.apply(conn, TODAY, recipes["vorteig"], {"mode": "hand", "manual_g": 800})["rows"][0]
+    assert (r["ansatz_g"], r["rest_g"], r["open_g"], len(r["existing"])) == (2300, 700, 0, 2)
+
+
+def test_preproduce_sets_previous_production_day(conn, recipes):
+    set_planning(conn, recipes["vorteig"], {"from_stock": True, "preproduce": True})
+    unlock(conn, recipes["vorteig"])
+    orders.create_order(conn, total(recipes["brot"], 1620, planned_date=SAT))           # Samstag wird gebacken
+    orders.create_order(conn, total(recipes["misch"], 2500, planned_date=MON))
+    r = row_of(conn, MON, recipes["vorteig"])
+    assert (r["ansatz_date"], r["default_ansatz_date"]) == (SAT, SAT)                    # L4: Sonntag übersprungen
+    r = stock_plan.apply(conn, MON, recipes["vorteig"], {"mode": "exact", "ansatz_date": "2026-11-22"})["rows"][0]
+    assert r["ansatz_date"] == "2026-11-22"                                              # L5: änderbar
+    assert orders.get_order(conn, r["existing"][0]["order_id"])["planned_date"] == "2026-11-22"
+    with pytest.raises(ValidationError):
+        stock_plan.apply(conn, MON, recipes["vorteig"], {"mode": "exact", "ansatz_date": "2026-11-24"})
+    assert stock_plan.previous_production_day(conn, SAT) == "2026-11-20"                # nichts davor: Vortag
+
+
+def test_nested_from_stock_counts_on_ansatz_day(conn, recipes, rm):
+    from app.recipes import create_recipe
+    anstell = create_recipe(conn, {"name": "Anstellgut", "items": [
+        {"type": "raw_material", "raw_material_id": rm["roggen"], "amount_g": 100}]})
+    sauer = create_recipe(conn, {"name": "Sauerteig", "items": [
+        {"type": "sub_recipe", "sub_recipe_id": anstell["id"], "amount_g": 100},
+        {"type": "raw_material", "raw_material_id": rm["roggen"], "amount_g": 900}]})
+    brot = create_recipe(conn, {"name": "Kornbrot", "items": [
+        {"type": "sub_recipe", "sub_recipe_id": sauer["id"], "amount_g": 1000},
+        {"type": "raw_material", "raw_material_id": rm["mehl"], "amount_g": 1000}]})
+    for r in (anstell, sauer, brot):
+        unlock(conn, r["id"])
+    set_planning(conn, anstell["id"], {"from_stock": True})
+    set_planning(conn, sauer["id"], {"from_stock": True})
+    orders.create_order(conn, total(brot["id"], 4000))
+    assert row_of(conn, TODAY, anstell["id"]) is None                       # steckt im Sauerteig-Ansatz
+    stock_plan.apply(conn, TODAY, sauer["id"], {"mode": "exact"})
+    assert row_of(conn, TODAY, anstell["id"])["demand_g"] == 200            # 2 000 g Sauerteig → 200 g Anstellgut
+
+
+def test_line_hint_while_ansatz_open(conn, recipes, runner, hub):
+    set_planning(conn, recipes["vorteig"], {"from_stock": True})
+    unlock(conn, recipes["vorteig"])
+    order = orders.create_order(conn, total(recipes["misch"], 2500))
+    stock_plan.apply(conn, TODAY, recipes["vorteig"], {"mode": "exact"})
+    hub.put(1, 0)
+    batch = start(conn, runner, order["id"])
+    assert "noch nicht fertig gewogen" in batch["items"][0]["stock_hint"]
+    assert batch["items"][0]["blocked"] is False
+    assert batch["items"][1]["stock_hint"] is None
