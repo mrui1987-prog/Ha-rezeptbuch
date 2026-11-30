@@ -1,5 +1,17 @@
 # Änderungen
 
+## 0.10.61 – Unterrezepte „aus Vorrat“ (Sauerteig, Vorteige, Füllungen)
+
+Wunsch und Entscheidungen Michael 30.11.2026 (Rezept 45, AV-1–AV-8, L1–L13; Konzept `docs/aus-vorrat.md`). Migration **0018**.
+- **Rezeptseite (Teil 1):** Unterrezeptzeilen lassen sich aufklappen („▸ Zutaten · Mehl … g · TA …“) und zeigen ihre Zutaten in der Menge, die im Hauptteig landet, mit Bäcker %; auch in „Version ansehen“. Summenzeile „Mehl gesamt = … g direkt + … g aus Unterrezepten“, TA des Rezepts, **versäuertes Mehl %** (Unterrezepte der Rezeptgruppe „Sauerteig“, auch verschachtelt), Kasten **Mehlaufstellung** je Mehlsorte (Summe 100 %). `GET /recipes/{id}` liefert je Unterrezeptzeile `sub_detail`, in `sums` zusätzlich `flour_sub_g`, `flour_mix`, `sour_flour_g`, `sour_flour_tenths`, `ta`.
+- **Haken „aus Vorrat“ und „Toleranz beim Entnehmen“** (Vorgabe ±20 g) im Kasten „Planung“ der Rezeptseite, in Export und Vorlagen-Import (zwei neue Spalten am Ende des Blatts „Rezepte“, leer = unverändert), keine neue Version.
+- **Hauptteig (Teil 2):** Für Unterrezepte „aus Vorrat“ entsteht beim Start **kein Unterauftrag** und keine Rückfrage „je Teig oder für alle“; die Zeile „… (aus Vorrat)“ wird **gewogen** wie ein Rohstoff (Toleranz des Unterrezepts), echtes Ist im Protokoll, **keine Bestandsbuchung** (die Rohstoffe bucht der Ansatz), **keine Sperre**; Hinweis „Ansatz … noch nicht fertig gewogen“ bzw. „… g mehr Bedarf als angesetzt“. Handquittung-Station: Ist = Soll. Gilt für Aufträge, die nach dem Setzen des Hakens gestartet werden. Bestandsprüfung der Vorwahl zieht Rohstoffe aus Vorrat ab (`stock_g` in der Zusammenfassung).
+- **L13:** Wird ein normales Unterrezept abgehakt, dessen Unterauftrag nie gestartet wurde, fragt die Station „Unterauftrag schließen und seine Rohstoffe mit Soll abbuchen?“ – der Unterauftrag ist dann fertig, seine Rohstoffe (alle Ebenen) sind abgebucht.
+- **Rezeptgruppe „Sauerteig“ geschützt** (nicht umbenennen, nicht löschen).
+- **Tagesansatz (Teil 3):** `GET /stock-plan/{Tag}` zählt je Rezept „aus Vorrat“ den Bedarf aller Aufträge des Tages (Planer und Vorwahl, verschachtelt) plus Stücklistenzeilen im Plan; Ansatztag = Produktionstag, mit „darf vorproduziert werden“ der letzte Produktionstag davor (änderbar). `POST /stock-plan/{Tag}/{Rezept}` legt den Ansatz an (Genau/Aufrunden/Abrunden/Streichen/Von Hand), passt einen nicht gestarteten an oder legt einen Zusatzansatz an; der eingeplante Rest (Kühlhaus) wird gespeichert. Ohne PIN wie der Planer. Bedienteil `ui/stockplan.js` im Planer („Jetzt planen“ → „Aus Vorrat“) und in der Vorwahl bei Rezepten „aus Vorrat“.
+- **Planer:** Stücklistenzeilen eines Rezepts „aus Vorrat“ werden kein eigener Auftrag mehr, sondern zählen in den Tagesansatz (ein Ansatz je Rezept und Tag).
+- Migration 0018: `recipe.from_stock`, `recipe.stock_tolerance_g`, `batch_item.stock_recipe_id`, `production_order.stock_for_date`, Tabelle `stock_plan`. Neue Tests `tests/test_from_stock.py`.
+
 ## 0.10.60 – Oberfläche Stufe 1: Design-Grundlage und neue Startseite
 
 Auftrag Michael 30.11.2026 („grafische Bedienoberfläche“, alle Oberflächen; Konzept `docs/oberflaeche-konzept.md`, Bau 08:54 „viel Vergnügen beim Bauen“).
