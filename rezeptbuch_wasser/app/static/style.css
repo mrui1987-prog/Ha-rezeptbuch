@@ -40,3 +40,99 @@ th, td { border-bottom: 1px solid var(--line); padding: .3rem .4rem; text-align:
 #toast.bad { background: var(--danger); }
 
 tr.mark td { font-weight: 600; background: var(--line); }
+
+
+/* ---------------------------------------------------------------- 0.1.4 Stationsansicht
+   Gestaltung wie die Wiegestation (ui/common.css von Add-on 1, kopiert, nicht verlinkt):
+   helle Fläche, Größen nach Bildhöhe, Farbe = Zustand. Bezug Tablet quer. */
+.st { --s-bg: #eef0f2; --s-panel: #fff; --s-line: #c9ced4; --s-text: #1d232a; --s-muted: #5d6874;
+  --s-accent: #1f5fbf; --s-ok: #2e9d3a; --s-low: #f2c200; --s-high: #d32f2f; --s-track: #dde1e5;
+  --s-gold: #c8a24a; --s-r: 10px;
+  position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--s-bg); color: var(--s-text);
+  font-family: "Roboto", "Segoe UI", system-ui, sans-serif; font-size: 2.6vh; -webkit-tap-highlight-color: transparent; }
+.st .num { font-variant-numeric: tabular-nums; }
+.st button { font: inherit; color: inherit; border: 2px solid var(--s-line); background: #f7f8f9; border-radius: var(--s-r);
+  padding: .5em .9em; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.st button:active:not(:disabled) { transform: scale(.97); }
+.st button:disabled { opacity: .4; cursor: default; }
+.st button.go { background: var(--s-ok); border-color: var(--s-ok); color: #fff; }
+.st button.stop { background: var(--s-high); border-color: var(--s-high); color: #fff; }
+.st button.primary { background: var(--s-accent); border-color: var(--s-accent); color: #fff; }
+.st-top { display: flex; align-items: baseline; gap: 1.2vw; padding: 1.2vh 2vw; background: var(--s-panel);
+  border-bottom: 3px solid var(--s-gold); }
+.st-title { font-weight: 700; font-size: 3.4vh; }
+.st-state { font-weight: 600; color: var(--s-accent); }
+.st-version { margin-left: auto; color: var(--s-muted); font-size: 2vh; }
+.st-banner { background: var(--s-high); color: #fff; font-weight: 600; padding: .6vh 2vw; }
+.st-set { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6vw; padding: 1.6vh 2vw 0; }
+.st-mode { grid-column: 1 / -1; color: var(--s-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+  font-size: 2.1vh; }
+.st-val { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: var(--s-panel) !important;
+  min-height: 17vh; padding: 1vh 1.4vw !important; }
+.st-lbl { color: var(--s-muted); font-size: 2.3vh; }
+.st-num { font-size: 10vh; font-weight: 700; line-height: 1.05; }
+.st-unit { font-size: 4.5vh; font-weight: 600; color: var(--s-muted); }
+.st-val.off { opacity: .55; }
+.st-plan { padding: 1vh 2vw 0; color: var(--s-muted); min-height: 3.4vh; }
+.st-plan .warn { color: #8a5a00; font-weight: 600; }
+.st-bars { padding: 1.2vh 2vw; display: flex; flex-direction: column; gap: 1.4vh; }
+.st-bar { display: grid; grid-template-columns: 12vw 1fr 22vw; align-items: center; gap: 1.2vw; }
+.st-bar .name { font-weight: 700; font-size: 3vh; }
+.st-bar .track { position: relative; height: 6vh; background: var(--s-track); border-radius: var(--s-r); overflow: hidden; }
+.st-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--s-accent);
+  transition: width .9s linear; }
+.st-bar.warm .fill { background: #e0703a; }
+.st-bar.cold .fill { background: #3a8ee0; }
+.st-bar.total .fill { background: var(--s-accent); }
+.st-bar.done .fill { background: var(--s-ok); }
+.st-bar.dev .fill { background: var(--s-low); }
+.st-bar .val { font-size: 3vh; font-weight: 600; text-align: right; }
+.st-bar .val small { display: block; font-size: 1.9vh; font-weight: 400; color: var(--s-muted); }
+.st-msg { margin: 0 2vw; padding: 1vh 1.4vw; border-radius: var(--s-r); font-weight: 600; min-height: 5vh; }
+.st-msg.info { background: #dbe7f8; }
+.st-msg.ack { background: var(--s-low); }
+.st-keys { margin-top: auto; display: flex; gap: 1.2vw; padding: 1.4vh 2vw; background: var(--s-panel);
+  border-top: 2px solid var(--s-line); }
+.st-keys button { flex: 1; min-height: 10vh; font-size: 3.4vh; font-weight: 700; }
+.st-keys #st-menu { flex: 0 0 16vw; }
+.st-keys button.blink { animation: st-blink 1s steps(2, start) infinite; }
+@keyframes st-blink { 50% { filter: brightness(1.35); box-shadow: 0 0 0 .6vh rgba(31, 95, 191, .35); } }
+.pad-back { position: fixed; inset: 0; background: rgba(20, 25, 30, .55); display: flex; align-items: center;
+  justify-content: center; z-index: 50; }
+.pad-dlg { background: #fff; border-radius: 14px; padding: 1.4rem 1.6rem; min-width: 34vw; font-size: 2.6vh;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
+.pad-title { font-size: 3.2vh; font-weight: 700; margin-bottom: .6rem; }
+.pad-show { font-size: 5vh; text-align: right; border: 2px solid #c9ced4; border-radius: 10px; padding: .3rem .7rem;
+  min-height: 7.5vh; background: #fafbfc; }
+.pad-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin-top: .7rem; }
+.pad-grid button, .pad-btns button { font: inherit; font-size: 4vh; min-height: 8.5vh; border: 2px solid #c9ced4;
+  border-radius: 10px; background: #f7f8f9; cursor: pointer; }
+.pad-btns { display: flex; gap: .7rem; margin-top: .9rem; }
+.pad-btns button { flex: 1; font-size: 3vh; min-height: 7vh; }
+.pad-btns button.primary { background: #1f5fbf; border-color: #1f5fbf; color: #fff; }
+#btn-station { margin-right: .4rem; }
+.st { overflow-y: auto; }
+.st-keys { position: sticky; bottom: 0; }
+@media (orientation: portrait) {
+  .st { font-size: 4.2vw; }
+  .st-top { padding: 1.2vh 4vw; }
+  .st-title { font-size: 5.5vw; }
+  .st-set { grid-template-columns: 1fr 1fr; gap: 3vw; padding: 1.4vh 4vw 0; }
+  .st-mode { font-size: 3.4vw; }
+  .st-val { min-height: 0; padding: 1vh 3vw !important; }
+  .st-lbl { font-size: 3.6vw; }
+  .st-num { font-size: 12vw; }
+  .st-unit { font-size: 5.5vw; }
+  .st-plan, .st-bars { padding-left: 4vw; padding-right: 4vw; }
+  .st-bar { grid-template-columns: 1fr auto; grid-template-areas: "name val" "track track"; gap: .6vh 2vw; }
+  .st-bar .name { grid-area: name; font-size: 4.6vw; }
+  .st-bar .val { grid-area: val; font-size: 4.6vw; }
+  .st-bar .val small { display: inline; font-size: 3.2vw; margin-left: 1.5vw; }
+  .st-bar .track { grid-area: track; height: 4.5vh; }
+  .st-msg { margin: 0 4vw 1.4vh; padding: 1.2vh 3vw; }
+  .st-keys { padding: 1.4vh 3vw; gap: 2vw; }
+  .st-keys button { font-size: 4.6vw; min-height: 8vh; padding: .3em .4em; }
+  .st-keys #st-menu { flex: 0 0 20vw; }
+  .pad-dlg { min-width: 86vw; font-size: 4.5vw; }
+  .pad-title { font-size: 5vw; }
+}

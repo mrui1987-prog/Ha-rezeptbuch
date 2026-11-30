@@ -7,7 +7,50 @@
 <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
+<div id="station" class="st hidden">
+  <header class="st-top">
+    <span class="st-title" data-t="st_title">Wasser</span>
+    <span id="st-state" class="st-state"></span>
+    <span id="st-version" class="st-version"></span>
+  </header>
+  <div id="st-banner" class="st-banner hidden"></div>
+  <section class="st-set">
+    <div class="st-mode" id="st-mode" data-t="st_hand">Handbetrieb</div>
+    <button class="st-val" id="st-vol" type="button">
+      <span class="st-lbl" data-t="st_vol">Sollmenge</span>
+      <span class="st-num num"><span id="st-vol-num">–</span><span class="st-unit"> l</span></span>
+    </button>
+    <button class="st-val" id="st-temp" type="button">
+      <span class="st-lbl" data-t="st_temp">Solltemperatur</span>
+      <span class="st-num num"><span id="st-temp-num">–</span><span class="st-unit"> °C</span></span>
+    </button>
+  </section>
+  <div id="st-plan" class="st-plan"></div>
+  <section class="st-bars" id="st-bars"></section>
+  <div id="st-msg" class="st-msg"></div>
+  <footer class="st-keys">
+    <button id="st-start" class="go" type="button" data-t="btn_start">Start</button>
+    <button id="st-ack" class="primary hidden" type="button" data-t="btn_ack">Weiter</button>
+    <button id="st-stop" class="stop" type="button" data-t="btn_stop">STOPP</button>
+    <button id="st-menu" type="button" data-t="btn_menu">Menü</button>
+  </footer>
+</div>
+
+<div id="pad-back" class="pad-back hidden">
+  <div class="pad-dlg">
+    <div class="pad-title" id="pad-title"></div>
+    <div class="pad-show num" id="pad-show"></div>
+    <div class="pad-grid" id="pad-grid"></div>
+    <div class="pad-btns">
+      <button id="pad-cancel" type="button" data-t="pad_cancel">Abbrechen</button>
+      <button id="pad-ok" class="primary" type="button" data-t="pad_ok">OK</button>
+    </div>
+  </div>
+</div>
+
+<div id="menu-view">
 <header>
+  <button id="btn-station" type="button" data-t="btn_station">◀ Station</button>
   <h1 data-t="app_title">Wasserdosierung</h1>
   <span id="version"></span>
 </header>
@@ -143,6 +186,7 @@
     </div>
   </section>
 </main>
+</div>
 <div id="toast" class="hidden"></div>
 <script src="static/app.js"></script>
 </body>

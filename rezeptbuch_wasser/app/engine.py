@@ -93,6 +93,55 @@ class Engine:
         out["busy"] = self._busy
         out["locked"] = self.store.locked()
         out["last"] = self._last
+        if self._busy and out.get("run_id"):
+            try:
+                out["progress"] = self._progress(out)
+            except Exception:  # display only – never break the status
+                log.exception("Fortschritt nicht berechenbar")
+        out.pop("t0_mono", None)
+        return out
+
+    def _progress(self, st: dict) -> dict | None:
+        """0.1.4: litres per strand for the bars – measured steps plus an estimate
+        for the open step (the counter reports only at the start and after closing)."""
+        run = self.store.run(st["run_id"])
+        if not run:
+            return None
+        strands = self.store.strands()
+        done: dict[str, float] = {}
+        for s in run["steps"]:
+            cal = strands.get(s["strand"])
+            got = s["litres"] if s["litres"] is not None else (litres_for(cal, s["cmd_s"]) if cal else 0.0)
+            done[s["strand"]] = done.get(s["strand"], 0.0) + got
+        target: dict[str, float] = {}
+        plan_ = run.get("plan") or {}
+        if run["kind"] == "probe":
+            cal = strands.get(plan_.get("strand"))
+            if cal:
+                target[plan_["strand"]] = litres_for(cal, plan_.get("seconds") or 0)
+        else:
+            for part in plan_.get("parts") or []:
+                target[part["strand"]] = part["litres"]
+            if "cold" in target and "warm" in done and run.get("volume_l") and st.get("strand") == "cold":
+                target["cold"] = max(0.0, run["volume_l"] - done["warm"])  # rest after the measured warm
+        est = dict(done)
+        cur = st.get("strand")
+        stored = any(s["idx"] == st.get("step") for s in run["steps"])
+        if cur in strands and not stored:
+            if st.get("state") == "open" and st.get("t0_mono") is not None:
+                elapsed = min(self.clock.monotonic() - st["t0_mono"], st.get("seconds") or 0)
+            elif st.get("state") in ("pause", "need_ack"):
+                elapsed = st.get("seconds") or 0   # closed, counter value not yet in
+            else:
+                elapsed = 0
+            est[cur] = est.get(cur, 0.0) + litres_for(strands[cur], elapsed)
+        names = list(dict.fromkeys(list(target) + list(est)))
+        out = {"kind": run["kind"], "volume": run.get("volume_l"), "target_c": run.get("target_c"),
+               "strands": {n: {"target": round(target.get(n, 0.0), 3),
+                               "done": round(done.get(n, 0.0), 3),
+                               "est": round(est.get(n, 0.0), 3)} for n in names}}
+        out["total"] = {"target": round(run.get("volume_l") or sum(target.values()), 3),
+                        "done": round(sum(done.values()), 3), "est": round(sum(est.values()), 3)}
         return out
 
     def stop(self) -> bool:
@@ -375,7 +424,7 @@ class Engine:
             raise _Abort("error", "valve_open")
 
         self._set(state="open", run_id=run_id, step=idx, strand=strand, seconds=cmd,
-                  t0=time.time())
+                  t0=time.time(), t0_mono=self.clock.monotonic())
         try:
             dev.open_for(cmd)
         except HAError as exc:

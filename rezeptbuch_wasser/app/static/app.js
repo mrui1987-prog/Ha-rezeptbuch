@@ -98,6 +98,7 @@ async function pollStatus() {
     $("btn-ack").classList.toggle("hidden", st.state !== "need_ack");
     $("btn-unlock").classList.toggle("hidden", !st.locked);
     $("btn-stop").disabled = !st.busy;
+    stRenderStatus(st);
     if (st.locked) showBanner(T("locked"));
     else if (INFO.configured) showBanner("");
     if (st.last) {
@@ -719,6 +720,240 @@ async function doImport(ev) {
   ev.target.value = "";
 }
 
+
+// ---- 0.1.4 Stationsansicht ------------------------------------------------------------
+// Handbetrieb: Sollmenge und Solltemperatur über das Zahlenfeld, Plan, Start/Weiter/STOPP,
+// Balken Warm/Kalt/Gesamt. Der Zähler meldet nur am Anfang und nach dem Schließen –
+// die Balken laufen deshalb nach der Zeit („≈“) und springen am Ende auf den Messwert.
+const ST = { vol: null, temp: null, plan: null, prog: null, lastRunShown: null };
+let PAD = null;
+
+function stLoad() {
+  try {
+    const v = JSON.parse(localStorage.getItem("rbw_station") || "{}");
+    ST.vol = typeof v.vol === "number" ? v.vol : null;
+    ST.temp = typeof v.temp === "number" ? v.temp : null;
+  } catch (e) { /* no storage */ }
+}
+
+function stSave() {
+  try { localStorage.setItem("rbw_station", JSON.stringify({ vol: ST.vol, temp: ST.temp })); } catch (e) { /* ignore */ }
+}
+
+function showStation(on) {
+  $("station").classList.toggle("hidden", !on);
+  $("menu-view").classList.toggle("hidden", on);
+  if (on) stRenderSet();
+}
+
+function stRenderSet() {
+  const mode = CFG ? CFG.mode : "calc_only";
+  $("st-vol-num").textContent = ST.vol == null ? "–" : fmt(ST.vol, 2);
+  const fixed = mode === "fixed";
+  $("st-temp").classList.toggle("off", fixed);
+  $("st-temp").disabled = fixed;
+  $("st-temp-num").textContent = fixed ? fmt(CFG.temps.fixed, 1) : (ST.temp == null ? "–" : fmt(ST.temp, 1));
+}
+
+async function stPlan() {
+  stRenderSet();
+  ST.plan = null;
+  const box = $("st-plan");
+  box.textContent = "";
+  if (ST.vol == null) { stButtons(); return; }
+  try {
+    ST.plan = await api("POST", "api/plan", { volume: ST.vol, target: CFG.mode === "fixed" ? null : ST.temp });
+  } catch (e) { fail(e); stButtons(); return; }
+  const p = ST.plan;
+  const parts = [];
+  if (p.errors.length) {
+    const el = document.createElement("span");
+    el.className = "warn";
+    el.textContent = p.errors.map(msgText).join(" ");
+    box.appendChild(el);
+  } else {
+    for (const part of p.parts) parts.push(T("strand_" + part.strand) + " " + fmt(part.litres) + " l");
+    if (p.t_expected != null) parts.push(T("st_expected", { t: fmt(p.t_expected, 1) }));
+    box.appendChild(document.createTextNode(parts.join(" · ")));
+    for (const w of p.warnings.concat(p.needs_confirm ? [p.confirm] : [])) {
+      const el = document.createElement("div");
+      el.className = "warn";
+      el.textContent = "⚠ " + msgText(w);
+      box.appendChild(el);
+    }
+  }
+  stBarsFromPlan();
+  stButtons();
+}
+
+function stStrands() {
+  const mode = CFG ? CFG.mode : "calc_only";
+  return mode === "fixed" ? ["fixed"] : ["warm", "cold"];
+}
+
+function stBarsFromPlan() {
+  const p = ST.plan;
+  const rows = {};
+  for (const n of stStrands()) rows[n] = { target: 0, est: 0, done: 0 };
+  if (p && !p.errors.length) for (const part of p.parts) rows[part.strand] = { target: part.litres, est: 0, done: 0 };
+  stRenderBars(rows, { target: ST.vol || 0, est: 0, done: 0 }, "plan");
+}
+
+function stRenderBars(rows, total, phase) {
+  const box = $("st-bars");
+  box.textContent = "";
+  const entries = Object.entries(rows).concat([["total", total]]);
+  for (const [name, r] of entries) {
+    const row = document.createElement("div");
+    row.className = "st-bar " + name;
+    const nm = document.createElement("span");
+    nm.className = "name";
+    nm.textContent = name === "total" ? T("st_total") : T("strand_" + name);
+    const track = document.createElement("div");
+    track.className = "track";
+    const fill = document.createElement("div");
+    fill.className = "fill";
+    const shown = phase === "run" ? r.est : (phase === "done" ? r.done : 0);
+    const scale = Math.max(r.target || 0, shown || 0);
+    fill.style.width = scale > 0 ? Math.min(100, shown / scale * 100) + "%" : "0";
+    track.appendChild(fill);
+    const val = document.createElement("span");
+    val.className = "val num";
+    val.textContent = (phase === "plan" ? "" : (phase === "run" && r.est > r.done + 0.001 ? "≈ " : "") + fmt(shown) + " / ")
+      + fmt(r.target || 0) + " l";
+    const sm = document.createElement("small");
+    sm.textContent = phase === "run" ? (r.est > r.done + 0.001 ? T("st_est") : (r.done > 0 ? T("st_measured") : ""))
+      : (phase === "done" ? T("st_measured") : "");
+    val.appendChild(sm);
+    if (phase === "done") {
+      row.classList.add(Math.abs((r.done || 0) - (r.target || 0)) > 0.2 ? "dev" : "done");
+    }
+    row.append(nm, track, val);
+    box.appendChild(row);
+  }
+}
+
+function stButtons(st) {
+  st = st || stButtons.last || {};
+  stButtons.last = st;
+  const busy = !!st.busy;
+  const p = ST.plan;
+  const ok = p && !p.errors.length && CFG && CFG.mode !== "calc_only" && INFO.configured && !st.locked;
+  $("st-start").disabled = busy || !ok;
+  $("st-start").textContent = p && p.needs_confirm ? T("btn_start_anyway") : T("btn_start");
+  $("st-ack").classList.toggle("hidden", st.state !== "need_ack");
+  $("st-ack").classList.toggle("blink", st.state === "need_ack");
+  $("st-stop").disabled = !busy;
+  $("st-vol").disabled = busy;
+  $("st-temp").disabled = busy || (CFG && CFG.mode === "fixed");
+}
+
+function stRenderStatus(st) {
+  $("st-state").textContent = T("state_" + st.state);
+  const banner = st.locked ? T("locked") : (INFO.configured ? "" : T("not_configured"));
+  $("st-banner").textContent = banner;
+  $("st-banner").classList.toggle("hidden", !banner);
+  const msgBox = $("st-msg");
+  let text = "";
+  let cls = "";
+  if (st.state === "need_ack") { text = msgText(st.message) || T("switch_to_cold"); cls = "ack"; }
+  else if (st.busy && st.strand) {
+    text = T("strand_" + st.strand) + (st.seconds ? " · " + fmt(st.seconds, 1) + " s" : "") + " – " + T("state_" + st.state);
+    cls = "info";
+  }
+  if (st.busy && st.progress) {
+    ST.prog = st.progress;
+    const rows = {};
+    for (const n of stStrands()) rows[n] = st.progress.strands[n] || { target: 0, est: 0, done: 0 };
+    stRenderBars(rows, st.progress.total, "run");
+  } else if (!st.busy && st.last && st.last.run_id !== ST.lastRunShown && ST.prog) {
+    ST.lastRunShown = st.last.run_id;
+    const r = st.last.result || {};
+    const rows = {};
+    for (const n of stStrands()) {
+      const pr = ST.prog.strands[n] || { target: 0 };
+      const got = r.by_strand && r.by_strand[n] != null ? r.by_strand[n] : (pr.done || 0);
+      rows[n] = { target: pr.target, done: got, est: got };
+    }
+    const tot = { target: ST.prog.total.target, done: r.delivered != null ? r.delivered : ST.prog.total.done };
+    stRenderBars(rows, tot, "done");
+    ST.prog = null;
+  }
+  if (!st.busy && st.last && st.last.run_id === ST.lastRunShown && !text) {
+    const r = st.last.result || {};
+    text = T("status_" + st.last.status);
+    if (r.delivered != null) text += " · " + fmt(r.delivered) + " l";
+    if (r.t_estimated != null) text += " · ≈ " + fmt(r.t_estimated, 1) + " °C";
+    if (st.last.status === "done") text += " – " + T("stir_hint");
+    cls = st.last.status === "done" ? "info" : "ack";
+  }
+  msgBox.textContent = text;
+  msgBox.className = "st-msg " + cls;
+  stButtons(st);
+}
+
+async function stStart() {
+  if (!ST.plan) return;
+  try {
+    await api("POST", "api/run", { volume: ST.vol, target: CFG.mode === "fixed" ? null : ST.temp,
+      confirm: ST.plan.needs_confirm === true });
+    ST.lastRunShown = null;
+  } catch (e) { fail(e); }
+}
+
+// Zahlenfeld (statt Tastatur, wie an der Station)
+function padOpen(title, value, digits, onOk) {
+  PAD = { text: value == null ? "" : String(value).replace(".", ","), digits, onOk, fresh: true };
+  $("pad-title").textContent = title;
+  $("pad-show").textContent = PAD.text || "0";
+  $("pad-back").classList.remove("hidden");
+}
+
+function padKey(k) {
+  if (!PAD) return;
+  if (PAD.fresh && k !== "⌫") PAD.text = "";
+  PAD.fresh = false;
+  if (k === "⌫") PAD.text = PAD.text.slice(0, -1);
+  else if (k === ",") { if (!PAD.text.includes(",")) PAD.text = (PAD.text || "0") + ","; }
+  else {
+    const dec = PAD.text.split(",")[1];
+    if (dec != null && dec.length >= PAD.digits) return;
+    if (PAD.text.length < 6) PAD.text += k;
+  }
+  $("pad-show").textContent = PAD.text || "0";
+}
+
+function padClose(ok) {
+  $("pad-back").classList.add("hidden");
+  if (ok && PAD) {
+    const v = PAD.text === "" ? null : Number(PAD.text.replace(",", "."));
+    PAD.onOk(Number.isFinite(v) ? v : null);
+  }
+  PAD = null;
+}
+
+function stInit() {
+  const grid = $("pad-grid");
+  for (const k of ["7", "8", "9", "4", "5", "6", "1", "2", "3", ",", "0", "⌫"]) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = k;
+    b.onclick = () => padKey(k);
+    grid.appendChild(b);
+  }
+  $("pad-ok").onclick = () => padClose(true);
+  $("pad-cancel").onclick = () => padClose(false);
+  $("st-vol").onclick = () => padOpen(T("st_vol") + " (l)", ST.vol, 2, (v) => { ST.vol = v; stSave(); stPlan(); });
+  $("st-temp").onclick = () => padOpen(T("st_temp") + " (°C)", ST.temp, 1, (v) => { ST.temp = v; stSave(); stPlan(); });
+  $("st-start").onclick = stStart;
+  $("st-ack").onclick = () => api("POST", "api/ack").catch(fail);
+  $("st-stop").onclick = () => api("POST", "api/stop").catch(fail);
+  $("st-menu").onclick = () => showStation(false);
+  $("btn-station").onclick = () => { showStation(true); stPlan(); };
+  $("st-version").textContent = "v" + INFO.version;
+  stLoad();
+}
+
 // ---- loading ----------------------------------------------------------------------
 async function loadConfig(withEntities) {
   const data = await api("GET", "api/config");
@@ -777,7 +1012,10 @@ async function init() {
   $("import-file").onchange = doImport;
   await loadConfig(true);
   await loadRunsData();
+  stInit();
   if (!INFO.configured) showTab("setup");
+  showStation(!!INFO.configured);
+  if (INFO.configured) stPlan();
   pollStatus();
 }
 
