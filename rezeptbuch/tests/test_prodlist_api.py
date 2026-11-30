@@ -49,7 +49,7 @@ def test_overview_and_overrides(client, recipe):
     r = client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"3": 40}})
     assert r.status_code == 200, r.text
     after = {i["position"]: i["target_g"] for i in r.json()["doughs"][0]["items"]}
-    assert after[3] > before[3] and after[1] == before[1]
+    assert after[3] > before[3] and after[1] < before[1]      # Gesamtmenge bleibt, die übrigen Zeilen rücken mit
     assert [i["overridden"] for i in r.json()["doughs"][0]["items"]] == [False, False, True]
     r = client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {}})        # zurücksetzen
     assert {i["position"]: i["target_g"] for i in r.json()["doughs"][0]["items"]} == before
