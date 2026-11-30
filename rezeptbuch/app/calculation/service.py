@@ -56,6 +56,7 @@ def basis_options(conn: sqlite3.Connection, recipe_id: int, version_no: int | No
         # Teil C3: aktive Obergrenze (R06-27, R06-28) und Faktor (VC06-e)
         "limit": active_limit(conn, recipe_id),
         "factor_allowed": True,
+        "from_stock": recipe.from_stock,         # aus Vorrat: Vorwahl zeigt den Tagesansatz (AV-6)
     }
 
 

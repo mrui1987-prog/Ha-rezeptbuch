@@ -307,6 +307,16 @@
       const sole = f.flour || f.lead;
       if (sole) body.appendChild(el("div", f.flour ? "Mehl gesamt gilt nur allein – andere Eingaben sind gelöscht." : "Leitrohstoff gilt nur allein – andere Eingaben sind gelöscht.", "hint yellow"));
 
+      if (opt.from_stock) {
+        // aus Vorrat (docs/aus-vorrat.md AV-6): Tagesbedarf heute und morgen mit Tippknopf wie im Planer
+        body.appendChild(section("Aus Vorrat – Tagesansatz (Bedarf aus der Produktionsliste)"));
+        const sp = el("div");
+        body.appendChild(sp);
+        RB.stockPlan.render(sp, [day, shiftDay(day, 1)], { recipeId: rec.id, sources: false,
+          empty: "Kein offener Bedarf – Menge unten frei wählen.",
+          onDone: (r, what) => info(r.name + ": " + what + " – steht in der Produktionsliste.") });
+        body.appendChild(section("Oder Menge frei wählen"));
+      }
       if (opt.piece_weights.length) {
         body.appendChild(section("Stückzahlen"));
         const row = el("div", null, "pre-tiles");

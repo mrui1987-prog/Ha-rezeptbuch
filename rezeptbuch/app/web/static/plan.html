@@ -134,6 +134,7 @@
 </div>
 
 <script src="ui/common.js"></script>
+<script src="ui/stockplan.js"></script>
 <script>
 "use strict";
 (function () {
@@ -452,6 +453,17 @@
       out.appendChild(el("h2", "Produktion " + dayName(d.date)));
       d.recipes.forEach((b) => out.appendChild(block(b)));
     });
+    // aus Vorrat (docs/aus-vorrat.md Teil 3): Stücklistenzeilen gehen in den Tagesansatz, nicht in eigene Aufträge (L1)
+    out.appendChild(el("h2", "Aus Vorrat (Tagesansatz)"));
+    if ((run.from_stock || []).length) {
+      out.appendChild(el("p", "Aus Stücklisten: " + run.from_stock.map((f) => f.number + " " + f.name + " " + g(f.amount_g)
+        + " (" + dayName(f.date) + " · A" + f.order_no + ")").join(", ") + " – kein eigener Auftrag, zählt in den Ansatz.", "hint"));
+    }
+    out.appendChild(el("p", "Unterrezepte „aus Vorrat“ in anderen Rezepten zählen, sobald deren Aufträge angelegt sind.", "hint"));
+    const sp = el("div");
+    out.appendChild(sp);
+    RB.stockPlan.render(sp, run.dates || [...picked].sort(), { empty: "Kein Bedarf aus Vorrat an diesen Tagen.",
+      onDone: (r, what) => msg(r.name + ": " + what + " – erledigt.") });
     if (run.raw.length) {
       out.appendChild(el("h2", "Rohstoffbedarf aus Stücklisten"));
       const t = el("table", null, "list");

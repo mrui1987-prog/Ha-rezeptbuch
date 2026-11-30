@@ -32,7 +32,8 @@ STOCKTAKE_PAGE = Path(__file__).parent / "static" / "inventur.html"
 UI_DIR = Path(__file__).parent / "static" / "ui"
 UI_FILES = {"common.css": "text/css; charset=utf-8", "common.js": "text/javascript; charset=utf-8",
             "preselect.js": "text/javascript; charset=utf-8",
-            "prodlist.js": "text/javascript; charset=utf-8"}
+            "prodlist.js": "text/javascript; charset=utf-8",
+            "stockplan.js": "text/javascript; charset=utf-8"}
 STATIONS = (1, 2)
 
 router = APIRouter(include_in_schema=False)
