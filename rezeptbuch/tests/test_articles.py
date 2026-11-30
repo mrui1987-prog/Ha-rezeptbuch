@@ -316,9 +316,10 @@ def test_export_has_planning_columns(conn):
     _planning_recipes(conn)
     ws = load_workbook(io.BytesIO(build_workbook(conn)))["Rezepte"]
     rows = [list(r) for r in ws.iter_rows(values_only=True)]
-    assert rows[0][-2].startswith("Darf vorproduziert werden") and rows[0][-1].startswith("Abwiegezuschlag")
-    by_name = {r[2]: r[-2:] for r in rows[1:]}
-    assert by_name == {"Kirschfüllung": ["ja", "1,2"], "Hefeteig": ["nein", "2"]}
+    assert rows[0][-4].startswith("Darf vorproduziert werden") and rows[0][-3].startswith("Abwiegezuschlag")
+    assert rows[0][-2].startswith("Aus Vorrat") and rows[0][-1].startswith("Toleranz beim Entnehmen")
+    by_name = {r[2]: r[-4:] for r in rows[1:]}
+    assert by_name == {"Kirschfüllung": ["ja", "1,2", "nein", 20], "Hefeteig": ["nein", "2", "nein", 20]}
 
 
 def test_planning_roundtrip_and_update(conn, tmp_path):
@@ -345,9 +346,9 @@ def test_planning_roundtrip_and_update(conn, tmp_path):
     ws = wb["Rezepte"]
     for row in ws.iter_rows(min_row=2):
         if row[2].value == "Hefeteig":
-            row[-2].value, row[-1].value = "ja", 0.5
+            row[-4].value, row[-3].value = "ja", 0.5
         if row[2].value == "Kirschfüllung":
-            row[-2].value, row[-1].value = None, None            # leer = unverändert
+            row[-4].value, row[-3].value = None, None            # leer = unverändert
     out = io.BytesIO()
     wb.save(out)
     version_before = recipe_service.get_recipe(conn, b)["version_no"]
@@ -366,8 +367,8 @@ def test_planning_import_errors(conn):
     _planning_recipes(conn)
     wb = load_workbook(io.BytesIO(build_workbook(conn)))
     ws = wb["Rezepte"]
-    ws.cell(row=2, column=ws.max_column - 1).value = "vielleicht"
-    ws.cell(row=3, column=ws.max_column).value = "1,25"
+    ws.cell(row=2, column=ws.max_column - 3).value = "vielleicht"
+    ws.cell(row=3, column=ws.max_column - 2).value = "1,25"
     out = io.BytesIO()
     wb.save(out)
     report = import_recipe_template(conn, out.getvalue(), mode="check")

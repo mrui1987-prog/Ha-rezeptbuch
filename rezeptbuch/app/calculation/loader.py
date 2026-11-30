@@ -51,8 +51,8 @@ def _version_row(conn: sqlite3.Connection, recipe_row, version_no: int | None, v
 
 def _load(conn: sqlite3.Connection, recipe_id: int, version_no: int | None, version_id: int | None,
           path: tuple, cache: dict, with_pieces: bool) -> Recipe:
-    recipe_row = conn.execute("SELECT id, number, current_version_id, locked, archived FROM recipe WHERE id = ?",
-                              (recipe_id,)).fetchone()
+    recipe_row = conn.execute("SELECT id, number, current_version_id, locked, archived, from_stock, "
+                              "stock_tolerance_g FROM recipe WHERE id = ?", (recipe_id,)).fetchone()
     if recipe_row is None:
         raise NotFoundError("Rezept nicht gefunden.", code="not_found")
     version = _version_row(conn, recipe_row, version_no, version_id)
@@ -91,7 +91,8 @@ def _load(conn: sqlite3.Connection, recipe_id: int, version_no: int | None, vers
         version_id=version["id"], lines=tuple(lines), knead_slow_min=version["knead_slow_min"],
         knead_fast_min=version["knead_fast_min"], piece_weights=pieces, locked=bool(recipe_row["locked"]),
         archived=bool(recipe_row["archived"]), current=version["id"] == recipe_row["current_version_id"],
-        limit_g=limit["limit_g"] if limit else None, limit_label=limit["label"] if limit else None)
+        limit_g=limit["limit_g"] if limit else None, limit_label=limit["label"] if limit else None,
+        from_stock=bool(recipe_row["from_stock"]), stock_tolerance_g=recipe_row["stock_tolerance_g"])
 
 
 def load_recipe(conn: sqlite3.Connection, recipe_id: int, *, version_no: int | None = None,

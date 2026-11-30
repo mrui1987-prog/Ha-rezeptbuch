@@ -27,7 +27,7 @@ from .settings import load_settings
 
 ITEM_COLUMNS = ("position", "recipe_item_id", "item_type", "raw_material_id", "raw_material_number",
                 "raw_material_name", "sub_order_id", "target_g", "tolerance_g", "unit_size_g", "unit_label",
-                "units_target", "rest_target_g")
+                "units_target", "rest_target_g", "stock_recipe_id")
 
 QUIT_TEXT = "Handquittung"       # Protokolltext der Betriebsart „Handquittung“ (M09-15)
 
@@ -58,7 +58,7 @@ def _batch_row(conn: sqlite3.Connection, batch_id: int) -> sqlite3.Row:
 def _item_rows(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT bi.*, rm.display_name, so.status AS sub_status, so.parent_dough_index AS sub_dough_index, "
-        "       sv.name AS sub_name, "
+        "       sv.name AS sub_name, stv.name AS stock_name, "
         "       EXISTS (SELECT 1 FROM weighing_event e WHERE e.batch_item_id = bi.id "
         "               AND e.event_type = 'units_ack') AS units_acked, "
         "       (SELECT COALESCE(SUM(e.weight_g), 0) FROM weighing_event e WHERE e.batch_item_id = bi.id "
@@ -70,12 +70,18 @@ def _item_rows(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
         "LEFT JOIN production_order so ON so.id = bi.sub_order_id "
         "LEFT JOIN recipe sr ON sr.id = so.recipe_id "
         "LEFT JOIN recipe_version sv ON sv.id = COALESCE(so.recipe_version_id, sr.current_version_id) "
+        "LEFT JOIN recipe str ON str.id = bi.stock_recipe_id "
+        "LEFT JOIN recipe_version stv ON stv.id = str.current_version_id "
         "WHERE bi.batch_id = ? ORDER BY bi.position", (batch_id,)).fetchall()
 
 
 def item_kind(item) -> str:
     """Art der Zutat (Abschnitt 5): sub_recipe, hand_need (Soll 0 g), units (erst ganze Einheiten),
-    hand_target (Toleranz 0 g: nur quittieren, Ist = Soll) oder weigh."""
+    hand_target (Toleranz 0 g: nur quittieren, Ist = Soll) oder weigh.
+
+    Zeilen „aus Vorrat“ (``stock_recipe_id``) werden gewogen wie ein Rohstoff (docs/aus-vorrat.md AV-C)."""
+    if item["stock_recipe_id"] is not None:
+        return "hand_target" if item["tolerance_g"] == 0 else "weigh"
     if item["item_type"] == "sub_recipe":
         return "sub_recipe"
     if item["target_g"] == 0:
@@ -88,13 +94,18 @@ def item_kind(item) -> str:
 
 
 def _blocked(item) -> bool:
-    """Unterrezept-Zeile wartet, bis der Unterrezept-Teig fertig ist (M09-10)."""
-    return item["item_type"] == "sub_recipe" and item["sub_status"] != "done"
+    """Unterrezept-Zeile wartet, bis der Unterrezept-Teig fertig ist (M09-10); „aus Vorrat“ wartet nie (L6)."""
+    return item["item_type"] == "sub_recipe" and item["stock_recipe_id"] is None and item["sub_status"] != "done"
 
 
 def _item_dict(item) -> dict:
     open_ = item["ack_type"] is None
-    name = item["sub_name"] if item["item_type"] == "sub_recipe" else (item["display_name"] or item["raw_material_name"])
+    if item["stock_recipe_id"] is not None:
+        name = f"{item['stock_name']} (aus Vorrat)"
+    elif item["item_type"] == "sub_recipe":
+        name = item["sub_name"]
+    else:
+        name = item["display_name"] or item["raw_material_name"]
     return {
         "position": item["position"],
         "item_type": item["item_type"],
@@ -120,6 +131,8 @@ def _item_dict(item) -> dict:
             "id": item["sub_order_id"], "status": item["sub_status"], "dough_index": item["sub_dough_index"]},
         "blocked": open_ and _blocked(item),
         "done": not open_,
+        "from_stock": item["stock_recipe_id"] is not None,
+        "stock_recipe_id": item["stock_recipe_id"],
     }
 
 
@@ -536,7 +549,7 @@ def quit_item(conn, batch_id: int, payload, runner=None, *, now: str | None = No
         raise ConflictError("Diese Station wiegt – Handquittung geht nur in der Betriebsart „Handquittung“.",
                             code="not_hand_mode")
     item = _open_item(conn, batch_id, payload, row["current_position"])
-    if item["item_type"] == "sub_recipe":
+    if item["item_type"] == "sub_recipe" and item["stock_recipe_id"] is None:
         raise ConflictError("Unterrezept bitte mit „Unterrezept gewogen/abhaken“ quittieren.", code="is_sub_recipe")
     actual = None if item["target_g"] == 0 else item["target_g"]
     with transaction(conn):
@@ -555,9 +568,10 @@ def preview_stock(conn: sqlite3.Connection, payload) -> dict:
     needs: dict[int, int] = {}
     for r in rows:
         rm = r.get("raw_material") or {}
-        if rm.get("id") is None or r.get("hand_only") or not r.get("target_g"):
+        grams = int(r.get("target_g") or 0) - int(r.get("stock_g") or 0)   # aus Vorrat: beim Ansatz abgebucht
+        if rm.get("id") is None or r.get("hand_only") or grams <= 0:
             continue
-        needs[rm["id"]] = needs.get(rm["id"], 0) + int(r["target_g"])
+        needs[rm["id"]] = needs.get(rm["id"], 0) + grams
     items = stock.need_status(conn, needs)
     return {"items": items, "short": [i for i in items if i["stock_status"] == "short"],
             "alert": [i for i in items if i["stock_status"] == "alert"]}
@@ -581,6 +595,25 @@ def skip_item(conn, batch_id: int, payload, runner=None, *, now: str | None = No
     return get_batch(conn, batch_id, runner)
 
 
+def _order_needs(conn: sqlite3.Connection, order_id: int) -> dict[int, int]:
+    """Soll je Rohstoff eines nicht gestarteten Auftrags über alle Teige und Ebenen (ohne „aus Vorrat“,
+    ohne Handzugaben nach Bedarf) – für das Abbuchen beim Abhaken (L13)."""
+    from ..calculation.service import _dough_result, _order_row, load_recipe
+    row, overrides = _order_row(conn, order_id)
+    recipe = load_recipe(conn, row["recipe_id"], version_id=row["recipe_version_id"])
+    needs: dict[int, int] = {}
+    count = row["dough_count"]
+    for index in range(1, count + 1):
+        result = _dough_result(conn, row, recipe, overrides, index if count > 1 else None)
+        for r in result["summary"]:
+            grams = int(r["target_g"]) - int(r.get("stock_g") or 0)
+            if r["hand_only"] or grams <= 0:
+                continue
+            rm_id = r["raw_material"]["id"]
+            needs[rm_id] = needs.get(rm_id, 0) + grams
+    return needs
+
+
 def check_sub(conn, batch_id: int, payload, runner=None, *, now: str | None = None) -> dict:
     """Unterrezept-Zeile erledigen (M09-10, K09-1): Unterrezept-Teig fertig → „Unterrezept gewogen“ mit der
     Ist-Summe; sonst abhaken mit Bestätigung, Ist = Soll."""
@@ -592,8 +625,13 @@ def check_sub(conn, batch_id: int, payload, runner=None, *, now: str | None = No
     item = _open_item(conn, batch_id, payload, row["current_position"])
     if item["item_type"] != "sub_recipe":
         raise ConflictError("Diese Zeile ist kein Unterrezept.", code="not_sub_recipe")
+    if item["stock_recipe_id"] is not None:
+        raise ConflictError("„Aus Vorrat“ wird gewogen, nicht abgehakt.", code="from_stock")
     sub = None if item["sub_order_id"] is None else conn.execute(
-        "SELECT id, status, parent_dough_index FROM production_order WHERE id = ?", (item["sub_order_id"],)).fetchone()
+        "SELECT id, status, parent_dough_index, "
+        "       EXISTS (SELECT 1 FROM batch b WHERE b.order_id = production_order.id) AS started "
+        "FROM production_order WHERE id = ?", (item["sub_order_id"],)).fetchone()
+    book_sub = sub is not None and sub["status"] == "open" and not sub["started"]
     if sub is not None and sub["status"] == "done":
         ack_type, event = "sub_done", "sub_checked"
         if sub["parent_dough_index"] is None and row["dough_count"] > 1:
@@ -602,12 +640,24 @@ def check_sub(conn, batch_id: int, payload, runner=None, *, now: str | None = No
             actual = conn.execute(
                 "SELECT COALESCE(SUM(bi.actual_g), 0) FROM batch_item bi JOIN batch b ON b.id = bi.batch_id "
                 "WHERE b.order_id = ? AND b.status = 'done'", (sub["id"],)).fetchone()[0]
+    elif book_sub:
+        # L13 (Michael 30.11.2026): nicht gewogener Unterauftrag wird geschlossen, seine Rohstoffe mit Soll abgebucht
+        require_confirm(payload, "Unterrezept wurde nicht gewogen. Unterauftrag schließen und seine Rohstoffe "
+                                 "mit Soll abbuchen (Ist = Soll)?")
+        ack_type, event, actual = "sub_checked", "sub_checked", item["target_g"]
     else:
         require_confirm(payload, "Unterrezept ist noch nicht fertig gewogen. Trotzdem abhaken (Ist = Soll)?")
         ack_type, event, actual = "sub_checked", "sub_checked", item["target_g"]
     with transaction(conn):
-        _event(conn, item["id"], event, station, now, weight_g=actual,
-               note="gewogen" if ack_type == "sub_done" else "abgehakt")
+        note = "gewogen" if ack_type == "sub_done" else ("abgehakt, mit Soll abgebucht" if book_sub else "abgehakt")
+        _event(conn, item["id"], event, station, now, weight_g=actual, note=note)
+        if book_sub:
+            for rm_id, grams in _order_needs(conn, sub["id"]).items():
+                stock.consume_in_tx(conn, rm_id, grams, batch_id=row["id"], batch_item_id=item["id"], station=station)
+            # Version wie beim Start fixieren (Abgebucht wurde mit der aktuellen Version)
+            conn.execute("UPDATE production_order SET status = 'done', finished_at = ?, recipe_version_id = "
+                         "COALESCE(recipe_version_id, (SELECT current_version_id FROM recipe WHERE id = recipe_id)) "
+                         "WHERE id = ? AND status = 'open'", (now, sub["id"]))
         _complete(conn, row, item, ack_type, actual, station, now)
     if runner is not None:
         runner.set_reference(station)

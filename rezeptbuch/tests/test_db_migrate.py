@@ -25,7 +25,7 @@ LATEST = len(discover())
 NEXT = f"{LATEST + 1:04d}"
 
 EXPECTED_TABLES = {
-    "station", "raw_material",
+    "station", "raw_material", "stock_plan",
     "recipe_group", "recipe", "recipe_version", "recipe_version_step", "recipe_item", "recipe_batch_size",
     "recipe_piece_weight", "production_order", "order_piece", "order_batch_size", "order_dough",
     "order_item_override", "batch", "batch_item", "weighing_event", "stock_movement",

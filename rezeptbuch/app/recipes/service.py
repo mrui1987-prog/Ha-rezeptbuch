@@ -58,7 +58,8 @@ def name_key(name: str) -> str:
 
 _RECIPE_SELECT = (
     "SELECT r.id, r.number, r.group_id, r.current_version_id, r.locked, r.archived, r.created_at, "
-    "       r.revision, r.internal_note, r.preproduce, r.weigh_surcharge_tenths, v.version_no, v.name, v.knead_slow_min, v.knead_fast_min, v.note, v.note_display, "
+    "       r.revision, r.internal_note, r.preproduce, r.weigh_surcharge_tenths, r.from_stock, r.stock_tolerance_g, "
+    "       v.version_no, v.name, v.knead_slow_min, v.knead_fast_min, v.note, v.note_display, "
     "       v.created_at AS version_created_at, v.frozen_at, g.name AS group_name "
     "FROM recipe r "
     "LEFT JOIN recipe_version v ON v.id = r.current_version_id "
@@ -408,6 +409,9 @@ def get_recipe(conn: sqlite3.Connection, recipe_id: int, include_internal: bool 
         # Planer (K10-P17, K10-P21)
         "preproduce": bool(row["preproduce"]),
         "weigh_surcharge_tenths": row["weigh_surcharge_tenths"],
+        # aus Vorrat (docs/aus-vorrat.md AV-1, AV-3)
+        "from_stock": bool(row["from_stock"]),
+        "stock_tolerance_g": row["stock_tolerance_g"],
         "versions": _versions(conn, recipe_id, row["current_version_id"]),
         "usage": use,
     }
@@ -1413,6 +1417,19 @@ def parse_surcharge(value) -> int | None:
     return int(tenths)
 
 
+def parse_stock_tolerance(value) -> int:
+    """Toleranz beim Entnehmen „aus Vorrat“ in ganzen Gramm (AV-3; leer = Vorgabe 20 g)."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return 20
+    text = str(value).strip()
+    if isinstance(value, bool) or not text.isdigit():
+        raise ValidationError("Toleranz beim Entnehmen: ganze Gramm.", field="stock_tolerance_g")
+    grams = int(text)
+    if grams > 100000:
+        raise ValidationError("Toleranz beim Entnehmen: 0 bis 100 000 g.", field="stock_tolerance_g")
+    return grams
+
+
 def set_planning(conn: sqlite3.Connection, recipe_id: int, data, *, source: str = "admin") -> dict:
     """Setzt „darf vorproduziert werden“ und den Abwiegezuschlag (K10-P17, K10-P21).
 
@@ -1432,17 +1449,27 @@ def set_planning_in_tx(conn: sqlite3.Connection, recipe_id: int, data: dict, *, 
     row = _fetch(conn, recipe_id)
     preproduce = bool(row["preproduce"])
     surcharge = row["weigh_surcharge_tenths"]
+    from_stock = bool(row["from_stock"])
+    stock_tol = row["stock_tolerance_g"]
     if "preproduce" in data:
         if not isinstance(data["preproduce"], bool):
             raise ValidationError("„darf vorproduziert werden“: ja oder nein.", field="preproduce")
         preproduce = data["preproduce"]
     if "weigh_surcharge" in data:
         surcharge = parse_surcharge(data["weigh_surcharge"])
-    old = {"preproduce": bool(row["preproduce"]), "weigh_surcharge_tenths": row["weigh_surcharge_tenths"]}
-    new = {"preproduce": preproduce, "weigh_surcharge_tenths": surcharge}
+    if "from_stock" in data:
+        if not isinstance(data["from_stock"], bool):
+            raise ValidationError("„aus Vorrat“: ja oder nein.", field="from_stock")
+        from_stock = data["from_stock"]
+    if "stock_tolerance_g" in data:
+        stock_tol = parse_stock_tolerance(data["stock_tolerance_g"])
+    old = {"preproduce": bool(row["preproduce"]), "weigh_surcharge_tenths": row["weigh_surcharge_tenths"],
+           "from_stock": bool(row["from_stock"]), "stock_tolerance_g": row["stock_tolerance_g"]}
+    new = {"preproduce": preproduce, "weigh_surcharge_tenths": surcharge, "from_stock": from_stock,
+           "stock_tolerance_g": stock_tol}
     if old == new:
         return False
-    conn.execute("UPDATE recipe SET preproduce = ?, weigh_surcharge_tenths = ? WHERE id = ?",
-                 (int(preproduce), surcharge, recipe_id))
+    conn.execute("UPDATE recipe SET preproduce = ?, weigh_surcharge_tenths = ?, from_stock = ?, stock_tolerance_g = ? "
+                 "WHERE id = ?", (int(preproduce), surcharge, int(from_stock), stock_tol, recipe_id))
     _log(conn, "update", recipe_id, {"planning": old}, {"planning": new}, source)
     return True

@@ -305,6 +305,8 @@ def test_sub_recipe_checked_without_weighing(conn, recipes, runner, hub):
     assert exc.value.code == "confirm_required"
     batch = batches.check_sub(conn, batch["id"], st(position=1, confirm=True), runner)
     assert batch["items"][0]["ack_type"] == "sub_checked" and batch["items"][0]["actual_g"] == 1000
+    # L13 (aus Vorrat, Michael 30.11.2026): nicht gestarteter Unterauftrag wird geschlossen
+    assert orders.get_order(conn, order["id"])["sub_orders"][0]["status"] == "done"
 
 
 def test_two_doughs_sub_per_dough_and_for_all(conn, recipes, runner, hub):

@@ -73,6 +73,7 @@ RECIPE_COLUMNS = {
     "knetzeit langsam": "knead_slow", "knetzeit schnell": "knead_fast", "hinweistext": "note",
     "hinweis anzeigen": "note_display", "notiz intern": "internal_note",
     "darf vorproduziert werden": "preproduce", "abwiegezuschlag": "surcharge", "abwiegezuschlag %": "surcharge",
+    "aus vorrat": "from_stock", "toleranz beim entnehmen": "stock_tol",
     "prüfen": None, "bemerkung": None, "status": None, "version": None,
 }
 LINE_COLUMNS = {
@@ -99,7 +100,8 @@ COLUMN_TITLES = {
     SHEET_RECIPES: {"import_id": "Import-ID", "number": "Rezeptnummer", "name": "Rezeptname",
                     "group": "Rezeptgruppe", "knead_slow": "Knetzeit langsam", "knead_fast": "Knetzeit schnell",
                     "note": "Hinweistext", "note_display": "Hinweis anzeigen", "internal_note": "Notiz intern",
-                    "preproduce": "Darf vorproduziert werden", "surcharge": "Abwiegezuschlag"},
+                    "preproduce": "Darf vorproduziert werden", "surcharge": "Abwiegezuschlag",
+                    "from_stock": "Aus Vorrat", "stock_tol": "Toleranz beim Entnehmen"},
     SHEET_LINES: {"import_id": "Import-ID", "position": "Position", "step": "Schritt", "kind": "Zeilenart",
                   "ingredient": "Zutat", "sub_id": "Unterrezept Import-ID", "amount": "Menge Original",
                   "unit": "Einheit Original", "tol_unit": "Toleranzeinheit", "tol_value": "Toleranzwert",
@@ -610,6 +612,24 @@ def _plan_recipes(sheet: Sheet, err: _Errors, report: ImportReport, ignored: set
                     planning["weigh_surcharge"] = surcharge
                 except ServiceError as exc:
                     err.add(SHEET_RECIPES, row.line, "surcharge", exc.message)
+                    broken = True
+        if "from_stock" in sheet.columns:               # aus Vorrat (docs/aus-vorrat.md), leer = unverändert
+            text = _key(row.text("from_stock"))
+            if text:
+                value = PREPRODUCE_VALUES.get(text)
+                if value is None:
+                    err.add(SHEET_RECIPES, row.line, "from_stock", "„Aus Vorrat“ muss „ja“ oder „nein“ sein.")
+                    broken = True
+                else:
+                    planning["from_stock"] = value
+        if "stock_tol" in sheet.columns:
+            tol = row.raw("stock_tol")
+            if tol is not None and str(tol).strip():
+                try:
+                    planning["stock_tolerance_g"] = recipe_service.parse_stock_tolerance(
+                        int(tol) if isinstance(tol, float) and tol.is_integer() else tol)
+                except ServiceError as exc:
+                    err.add(SHEET_RECIPES, row.line, "stock_tol", exc.message)
                     broken = True
         group = row.text("group") or None
         planned[key] = PlannedRecipe(import_id=import_id, line=row.line, number=number, name=name,

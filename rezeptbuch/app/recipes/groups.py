@@ -28,6 +28,15 @@ def _log(conn, action: str, group_id: int, old, new, source: str) -> None:
          json.dumps(new, ensure_ascii=False) if new is not None else None))
 
 
+PROTECTED_GROUP = "sauerteig"      # aus Vorrat L10: Gruppe „Sauerteig“ zählt für „versäuertes Mehl“
+
+
+def _protect(row) -> None:
+    if row["name"].strip().lower() == PROTECTED_GROUP:
+        raise ConflictError("Die Gruppe „Sauerteig“ ist geschützt (zählt für „versäuertes Mehl“) und kann nicht "
+                            "umbenannt oder gelöscht werden.", code="protected_group")
+
+
 def _fetch(conn: sqlite3.Connection, group_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT id, name, sort_order FROM recipe_group WHERE id = ?", (group_id,)).fetchone()
     if row is None:
@@ -50,7 +59,8 @@ def list_groups(conn: sqlite3.Connection) -> list[dict]:
         "       (SELECT count(*) FROM recipe r WHERE r.group_id = g.id) AS total "
         "FROM recipe_group g ORDER BY g.sort_order, g.name COLLATE NOCASE")
     return [{"id": r["id"], "name": r["name"], "sort_order": r["sort_order"],
-             "recipe_count": r["active"], "recipe_count_all": r["total"]} for r in rows]
+             "recipe_count": r["active"], "recipe_count_all": r["total"],
+             "protected": r["name"].strip().lower() == PROTECTED_GROUP} for r in rows]
 
 
 def create_in_tx(conn: sqlite3.Connection, name, source: str = "admin") -> int:
@@ -83,6 +93,7 @@ def rename_group(conn: sqlite3.Connection, group_id: int, name, source: str = "a
     with transaction(conn):
         row = _fetch(conn, group_id)
         if clean != row["name"]:
+            _protect(row)
             check_no_formula_start(clean, field="name", label="Name der Gruppe")
             _check_name_free(conn, clean, exclude_id=group_id)
             conn.execute("UPDATE recipe_group SET name = ? WHERE id = ?", (clean, group_id))
@@ -111,6 +122,7 @@ def delete_group(conn: sqlite3.Connection, group_id: int, source: str = "admin")
     """Löscht eine Gruppe, die kein Rezept (auch kein archiviertes) nutzt (R05-26)."""
     with transaction(conn):
         row = _fetch(conn, group_id)
+        _protect(row)
         used = conn.execute("SELECT count(*) FROM recipe WHERE group_id = ?", (group_id,)).fetchone()[0]
         if used:
             raise ConflictError(

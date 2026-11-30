@@ -26,6 +26,7 @@ RECIPE_HEADER = [
     "Knetzeit schnell (min)", "Hinweistext", "Hinweis anzeigen (Beginn = am Anfang und am Ende, Ende = nur am Ende)",
     "Notiz intern", "Status (nicht importieren)", "Version (nicht importieren)",
     "Darf vorproduziert werden (ja/nein)", "Abwiegezuschlag % (z. B. 1,2; leer = keiner)",
+    "Aus Vorrat (ja/nein)", "Toleranz beim Entnehmen (g, leer = 20)",
 ]
 LINE_HEADER = [
     "Import-ID", "Rezeptname (nicht importieren)", "Position", "Schritt", "Zeilenart (Rohstoff/Unterrezept)",
@@ -174,6 +175,7 @@ def build_workbook(conn: sqlite3.Connection, include_archived: bool = False, ids
             recipe["knead_fast_min"], recipe["note"], "Beginn" if recipe["note_display"] == "start" else "Ende",
             recipe.get("internal_note"), _status(recipe), recipe["version_no"],
             "ja" if recipe.get("preproduce") else "nein", _surcharge_text(recipe.get("weigh_surcharge_tenths")),
+            "ja" if recipe.get("from_stock") else "nein", recipe.get("stock_tolerance_g", 20),
         ])
         ws_r.cell(row=r_row, column=7).alignment = Alignment(wrap_text=True, vertical="top")
         r_row += 1

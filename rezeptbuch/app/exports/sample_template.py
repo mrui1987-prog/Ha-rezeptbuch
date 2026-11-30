@@ -28,7 +28,8 @@ FORMULA_ROWS = 300          # Zeilen mit Kontrollformeln im Blatt „Rezeptzeile
 RECIPES = ["Import-ID", "Rezeptnummer (leer = nächste freie)", "Rezeptname", "Rezeptgruppe",
            "Knetzeit langsam (min)", "Knetzeit schnell (min)", "Hinweistext",
            "Hinweis anzeigen (Beginn = am Anfang und am Ende, Ende = nur am Ende)", "Notiz intern",
-           "Darf vorproduziert werden (ja/nein)", "Abwiegezuschlag % (z. B. 1,2; leer = keiner)", "Bemerkung"]
+           "Darf vorproduziert werden (ja/nein)", "Abwiegezuschlag % (z. B. 1,2; leer = keiner)",
+           "Aus Vorrat (ja/nein)", "Toleranz beim Entnehmen (g, leer = 20)", "Bemerkung"]
 LINES = ["Import-ID", "Position", "Schritt", "Zeilenart (Rohstoff/Unterrezept)", "Zutat (bereinigt)",
          "Unterrezept Import-ID", "Menge Original", "Einheit Original (g/kg/ml/Stück/Maß)",
          "Faktor g je Einheit (Formel)", "Menge g (Formel)", "Toleranzeinheit (g/percent, optional)",
@@ -47,10 +48,11 @@ CONVERSION_NOTE = ("Nur ausfüllen, wenn Rezepte über Umrechnung importiert wer
 
 SAMPLE_RECIPES = [
     ["M1", None, "Schoko-Biskuit (Muster)", "Torten", None, None,
-     "Bei 180 °C etwa 30 Minuten backen.", "Ende", None, "ja", None, MUSTER + " (Unterrezept der Torte)"],
+     "Bei 180 °C etwa 30 Minuten backen.", "Ende", None, "ja", None, "nein", None,
+     MUSTER + " (Unterrezept der Torte)"],
     ["M2", None, "Schwarzwälder Kirschtorte (Muster)", "Torten", None, None,
      "Boden zweimal durchschneiden und mit Kirschwasser tränken.", "Beginn",
-     "Musterrezept aus der Mustervorlage", "nein", "1,2", MUSTER],
+     "Musterrezept aus der Mustervorlage", "nein", "1,2", "nein", None, MUSTER],
 ]
 # Import-ID, Position, Schritt, Zeilenart, Zutat, Unterrezept, Menge, Einheit, Tol.-Einheit, Tol.-Wert, Prüfen, Bemerkung
 SAMPLE_LINES = [

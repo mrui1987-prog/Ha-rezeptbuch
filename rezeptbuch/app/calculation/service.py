@@ -394,6 +394,8 @@ def build_batch_items(conn: sqlite3.Connection, order_id: int, version_id: int,
             "raw_material_number": rm["number"] if rm else None,
             "raw_material_name": rm["name"] if rm else None,
             "sub_order_id": None,
+            # aus Vorrat: kein Unterauftrag, Zeile wird gewogen (docs/aus-vorrat.md AV-C)
+            "stock_recipe_id": item["sub_recipe"]["id"] if item.get("from_stock") else None,
             "target_g": item["target_g"],
             "tolerance_g": tol["tolerance_g"] if tol else 0,
             "unit_size_g": units["size_g"] if units else None,
@@ -419,8 +421,8 @@ def sub_order_targets(conn: sqlite3.Connection, order_id: int, sub_modes: dict[i
     row, overrides = _order_row(conn, order_id)
     recipe = load_recipe(conn, row["recipe_id"], version_id=row["recipe_version_id"])
     sub_modes = dict(sub_modes or {})
-    lines = [line for line in recipe.lines if line.sub is not None]
-    positions = {line.position for line in lines}
+    lines = [line for line in recipe.lines if line.sub is not None and not line.sub.from_stock]
+    positions = {line.position for line in recipe.lines if line.sub is not None}
     for position, mode in sub_modes.items():
         if position not in positions:
             raise ValidationError(f"Zeile {position} ist kein Unterrezept.", field="sub_modes",

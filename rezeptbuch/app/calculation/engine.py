@@ -106,6 +106,8 @@ class Recipe:
     current: bool = True                 # aktuelle Version des Rezepts?
     limit_g: int | None = None           # aktive Chargengröße als Obergrenze in Gramm (R06-27, R06-28)
     limit_label: str | None = None
+    from_stock: bool = False             # Haken „aus Vorrat“ (docs/aus-vorrat.md AV-1): als Unterrezept entnehmen
+    stock_tolerance_g: int = 20          # Toleranz beim Entnehmen (AV-3)
 
 
 @dataclass(frozen=True)
@@ -394,7 +396,9 @@ def _fmt_g(value: Fraction) -> str:
 
 
 def _lines(recipe: Recipe, f: Fraction, scale: Fraction, ctx: _Context, top_position: int | None,
-           path: str, overridden: set[int], fixed: dict[int, int] | None = None) -> list[dict]:
+           path: str, overridden: set[int], fixed: dict[int, int] | None = None, stock: bool = False) -> list[dict]:
+    # ``stock``: Zeilen unterhalb eines Unterrezepts „aus Vorrat“ – deren Rohstoffe hat der Ansatz schon
+    # abgebucht; sie zählen in der Zusammenfassung unter ``stock_g`` (Bestandsprüfung zieht sie ab)
     items = []
     for line in recipe.lines:
         position = top_position if top_position is not None else line.position
@@ -444,10 +448,17 @@ def _lines(recipe: Recipe, f: Fraction, scale: Fraction, ctx: _Context, top_posi
             sub_total = total_g(sub)
             sub_f = Fraction(target) / sub_total     # R06-5: mit der gerundeten Zeilenmenge als Gesamtteig
             sub_scale = scale * line.amount_g / sub_total
-            sub_items = _lines(sub, sub_f, sub_scale, ctx, position, f"{label} › ", set())
+            sub_stock = stock or sub.from_stock
+            sub_items = _lines(sub, sub_f, sub_scale, ctx, position, f"{label} › ", set(), stock=sub_stock)
             item["kind"] = "sub_recipe"
             item["sub_recipe"] = {"id": sub.id, "number": sub.number, "name": sub.name,
-                                  "version_no": sub.version_no, "locked": sub.locked, "archived": sub.archived}
+                                  "version_no": sub.version_no, "locked": sub.locked, "archived": sub.archived,
+                                  "from_stock": sub.from_stock}
+            item["from_stock"] = sub.from_stock and not stock
+            if item["from_stock"]:
+                # aus Vorrat: im Hauptteig wiegen, Toleranz des Unterrezepts in Gramm (AV-3, L7)
+                tol = int(sub.stock_tolerance_g)
+                item["tolerance"] = {"unit": "g", "value": tol, "tolerance_g": tol, "is_hand_ack": tol == 0}
             sub_flour = flour_g(sub) * sub_f
             item["sub"] = {
                 "recipe": _recipe_info(sub),
@@ -475,13 +486,17 @@ def _lines(recipe: Recipe, f: Fraction, scale: Fraction, ctx: _Context, top_posi
             ctx.material_sums[material.id] = ctx.material_sums.get(material.id, 0) + target
             entry = ctx.summary.setdefault(material.id, {
                 "material": material, "target_g": 0, "exact": Fraction(0), "base": Fraction(0),
-                "weighed": False, "hand": False, "by_top": {}})
+                "weighed": False, "hand": False, "by_top": {}, "stock_g": 0})
             entry["target_g"] += target
             entry["exact"] += exact
+            if stock:
+                entry["stock_g"] += target
             # Herkunft je Zeile des Hauptteigs (für die Zusammenfassung des ganzen Auftrags, R06-58)
-            top = entry["by_top"].setdefault(position, [0, Fraction(0)])
+            top = entry["by_top"].setdefault(position, [0, Fraction(0), 0])
             top[0] += target
             top[1] += exact
+            if stock:
+                top[2] += target
             entry["base"] += effective
             if line.amount_g > 0:
                 entry["weighed"] = True
@@ -532,6 +547,7 @@ def _summary(ctx: _Context) -> tuple[list[dict], list[dict]]:
             },
             "target_g": entry["target_g"],
             "exact_g": decimal_text(entry["exact"]),
+            "stock_g": entry["stock_g"],          # davon aus Vorrat (schon beim Ansatz abgebucht)
             "hand_only": not entry["weighed"],
             "has_hand": entry["hand"],
             "share_tenths": tenths(entry["base"] / ctx.main_total * 100),
@@ -723,9 +739,10 @@ def _summary_from(ctx: _Context, amounts: dict[int, list] | None = None) -> list
     if amounts is None:
         return rows
     for row in rows:
-        target, exact = amounts.get(row["raw_material"]["id"], (0, Fraction(0)))
+        target, exact, stock_g = amounts.get(row["raw_material"]["id"], (0, Fraction(0), 0))
         row["target_g"] = target
         row["exact_g"] = decimal_text(exact)
+        row["stock_g"] = stock_g
     return rows
 
 
@@ -749,8 +766,9 @@ def calculate_order(recipe: Recipe, order: Order, *, overrides: dict[int, int] |
     basis = order.basis
     hints_on = not order.pieces_only
     order_warnings: list[dict] = []
-    sub_lines = [line for line in work.lines if line.sub is not None]
-    sub_positions = {line.position for line in sub_lines}
+    # Unterrezepte „aus Vorrat“ bekommen keinen Unterauftrag und keine Rückfrage (aus Vorrat AV-C, L8)
+    sub_lines = [line for line in work.lines if line.sub is not None and not line.sub.from_stock]
+    sub_positions = {line.position for line in work.lines if line.sub is not None}
     for position, mode in order.sub_modes.items():
         if position not in sub_positions:
             raise ValidationError(f"Zeile {position} ist kein Unterrezept.", field="sub_modes",
@@ -872,20 +890,22 @@ def calculate_order(recipe: Recipe, order: Order, *, overrides: dict[int, int] |
         amounts: dict[int, list] = {}
         for _r, ctx, _e in computed:
             for mid, entry in ctx.summary.items():
-                acc = amounts.setdefault(mid, [0, Fraction(0)])
-                for top, (target, exact) in entry["by_top"].items():
+                acc = amounts.setdefault(mid, [0, Fraction(0), 0])
+                for top, (target, exact, stock_g) in entry["by_top"].items():
                     if top not in all_positions:
                         acc[0] += target
                         acc[1] += exact
+                        acc[2] += stock_g
         for line in sub_lines:
             if line.position not in all_positions:
                 continue
             total = next(so["target_g"] for so in sub_orders if so["position"] == line.position)
             _r, sub_ctx, _e = _calculate(line.sub, Basis("total", total), piece_hints=False)
             for mid, entry in sub_ctx.summary.items():
-                acc = amounts.setdefault(mid, [0, Fraction(0)])
+                acc = amounts.setdefault(mid, [0, Fraction(0), 0])
                 acc[0] += entry["target_g"]
                 acc[1] += entry["exact"]
+                acc[2] += entry["stock_g"]
         order_summary = _summary_from(first_ctx, amounts)
         order_flour_mix = first_result["flour_mix"]
 

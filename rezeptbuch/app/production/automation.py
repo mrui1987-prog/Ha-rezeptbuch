@@ -231,7 +231,7 @@ def _weigh_message(conn, runner: ProductionRunner, station: int, row) -> dict:
             data["zone"] = zone(data["actual_g"], current["rest_target_g"], current["tolerance_g"])
             data["auto_ack_progress"] = sw.progress
         for item in open_items:
-            if item["item_type"] == "raw_material":
+            if item["item_type"] == "raw_material" or item["stock_recipe_id"] is not None:
                 remaining += item["rest_target_g"] - (item["partial_g"] or 0)
         if current is not None and data["actual_g"] is not None and batches.item_kind(current) == "weigh":
             remaining -= max(data["actual_g"] - current["partial_g"], 0)
