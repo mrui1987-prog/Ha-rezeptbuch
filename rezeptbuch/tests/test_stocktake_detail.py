@@ -165,6 +165,18 @@ def test_no_foreign_hint_without_home_location_and_negative_hint(conn):
     assert "Buchbestand negativ" in ln["hints"] and ln["value_qty"] == 0
 
 
+def test_interim_warns_when_counting_outside_scope(conn):
+    inside = tracked(conn, 1, "Salz", 25000)
+    outside = tracked(conn, 2, "Zucker", 25000)
+    conn.execute("UPDATE raw_material SET interim_stocktake = 1 WHERE id = ?", (inside,))
+    s = st.create(conn, {"name": "Zwischen", "scope": "interim"})
+    st.add_count(conn, {"raw_material_id": inside, "packs": 1})
+    st.add_count(conn, {"raw_material_id": outside, "packs": 1})
+    warn = "außerhalb des Umfangs gezählt – wird beim Abschluss mitgebucht"
+    assert warn not in line(conn, s["id"], inside)["hints"]
+    assert warn in line(conn, s["id"], outside)["hints"]
+
+
 # -- K03-68 / K03-70 ------------------------------------------------------------------------
 
 def test_counted_without_tracking_starts_unless_unchecked(conn):

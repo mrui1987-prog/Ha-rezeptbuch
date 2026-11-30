@@ -413,7 +413,7 @@ def _big_diff(diff: int | None, book: int | None, pack_g: int | None, aid: bool)
     return bool(one) and abs(diff) >= one
 
 
-def _hints(r, locs: list[dict], mine: list[dict], book_now) -> list[str]:
+def _hints(r, locs: list[dict], mine: list[dict], book_now, scope: str = "stocked") -> list[str]:
     """Hinweise der Vorschau (docs/inventur.md 6)."""
     out = []
     own = {loc["id"] for loc in locs}
@@ -432,6 +432,8 @@ def _hints(r, locs: list[dict], mine: list[dict], book_now) -> list[str]:
         out.append("ohne Bestandsführung")
     if r["archived"]:
         out.append("archiviert")
+    elif mine and scope == "interim" and not r["interim_stocktake"]:
+        out.append("außerhalb des Umfangs gezählt – wird beim Abschluss mitgebucht")
     return out
 
 
@@ -479,7 +481,7 @@ def _compute(conn, st, zero_ids: set[int], keep_ids: set[int] = frozenset(),
             "book_before": book_now, "since_count": since, "stock_after": after, "stock_at_cutoff": at_cutoff,
             "diff": diff, "big_diff": counted is not None and _big_diff(diff, book_now, pack_g, aid),
             "value_qty": value_qty, "price_cents": price, "value_cents": value,
-            "missing_price": price is None and bool(value_qty), "hints": _hints(r, locs, mine, book_now)})
+            "missing_price": price is None and bool(value_qty), "hints": _hints(r, locs, mine, book_now, st["scope"])})
     return lines
 
 

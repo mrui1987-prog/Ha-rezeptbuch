@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.10.55 – Inventur: Warnung bei Zählung außerhalb der Zwischeninventur
+- Wird in einer Zwischeninventur ein Rohstoff ohne Haken gezählt, zeigt die Vorschau den Hinweis „außerhalb des Umfangs gezählt – wird beim Abschluss mitgebucht“.
+
 ## 0.10.54 – Inventur: Hinweise in der Vorschau (Nachtlauf 30.11.)
 - „An fremdem Ort gezählt“ erscheint nicht mehr bei Rohstoffen ohne Stammlagerort.
 - Neuer Hinweis „Buchbestand negativ“ (Wert zählt dabei weiter als 0).
