@@ -19,6 +19,7 @@ from ..calculation.service import build_batch_items
 from ..db import transaction
 from ..errors import ConflictError, NotFoundError, ValidationError
 from ..raw_materials import stock
+from . import modes
 from . import orders as orders_mod
 from .common import require_confirm, station_busy, station_row, utc_now, whole
 from .runner import ProductionRunner
@@ -27,6 +28,8 @@ from .settings import load_settings
 ITEM_COLUMNS = ("position", "recipe_item_id", "item_type", "raw_material_id", "raw_material_number",
                 "raw_material_name", "sub_order_id", "target_g", "tolerance_g", "unit_size_g", "unit_label",
                 "units_target", "rest_target_g")
+
+QUIT_TEXT = "Handquittung"       # Protokolltext der Betriebsart „Handquittung“ (M09-15)
 
 ACK_TEXT = {
     "auto_stable": "automatisch (stabil)",
@@ -59,7 +62,9 @@ def _item_rows(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
         "       EXISTS (SELECT 1 FROM weighing_event e WHERE e.batch_item_id = bi.id "
         "               AND e.event_type = 'units_ack') AS units_acked, "
         "       (SELECT COALESCE(SUM(e.weight_g), 0) FROM weighing_event e WHERE e.batch_item_id = bi.id "
-        "               AND e.event_type = 'partial') AS partial_g "
+        "               AND e.event_type = 'partial') AS partial_g, "
+        "       (SELECT e.note FROM weighing_event e WHERE e.batch_item_id = bi.id AND e.event_type = 'hand' "
+        "               ORDER BY e.id DESC LIMIT 1) AS hand_note "
         "FROM batch_item bi "
         "LEFT JOIN raw_material rm ON rm.id = bi.raw_material_id "
         "LEFT JOIN production_order so ON so.id = bi.sub_order_id "
@@ -107,7 +112,8 @@ def _item_dict(item) -> dict:
         "rest_target_g": item["rest_target_g"],
         "actual_g": item["actual_g"],
         "ack_type": item["ack_type"],
-        "ack_text": ACK_TEXT.get(item["ack_type"]),
+        "ack_text": QUIT_TEXT if item["ack_type"] == "hand" and item["hand_note"] == QUIT_TEXT
+        else ACK_TEXT.get(item["ack_type"]),
         "acknowledged_at": item["acknowledged_at"],
         "station_id": item["station_id"],
         "sub_order": None if item["sub_order_id"] is None else {
@@ -142,8 +148,10 @@ def get_batch(conn: sqlite3.Connection, batch_id: int, runner: ProductionRunner 
         "current_position": row["current_position"],
         "items": items,
         "progress": {"done": sum(1 for i in items if i["done"]), "total": len(items)},
+        "mode": modes.station_mode(conn, row["owner_station_id"]),      # Betriebsart der Besitzer-Station (M09-15)
     }
-    if runner is not None and row["owner_station_id"] is not None and row["status"] in ("running", "done"):
+    if (runner is not None and row["owner_station_id"] is not None and row["status"] in ("running", "done")
+            and data["mode"] != "hand"):
         data["scale"] = runner.reading(row["owner_station_id"]).to_dict()
     return data
 
@@ -488,6 +496,45 @@ def ack_hand(conn, batch_id: int, payload, runner=None, *, now: str | None = Non
     if runner is not None:
         runner.set_reference(station)
     return get_batch(conn, batch_id, runner)
+
+
+def quit_item(conn, batch_id: int, payload, runner=None, *, now: str | None = None) -> dict:
+    """Handquittung (M09-15): Zutat per Tipp quittieren, **Ist = Soll** (nach Bedarf: Ist leer). Nur an einer Station
+    in der Betriebsart „Handquittung“. Bestandsgeführte Rohstoffe werden abgebucht (``_complete``, B4); nach der
+    letzten Quittung ist der Teig fertig und die Station sofort frei (kein Abnehmen)."""
+    now = now or utc_now()
+    station = _station_of(payload)
+    row = _batch_row(conn, batch_id)
+    _require_running_at(row, station)
+    if modes.station_mode(conn, station) != "hand":
+        raise ConflictError("Diese Station wiegt – Handquittung geht nur in der Betriebsart „Handquittung“.",
+                            code="not_hand_mode")
+    item = _open_item(conn, batch_id, payload, row["current_position"])
+    if item["item_type"] == "sub_recipe":
+        raise ConflictError("Unterrezept bitte mit „Unterrezept gewogen/abhaken“ quittieren.", code="is_sub_recipe")
+    actual = None if item["target_g"] == 0 else item["target_g"]
+    with transaction(conn):
+        _event(conn, item["id"], "hand", station, now, weight_g=actual, note=QUIT_TEXT)
+        if _complete(conn, row, item, "hand", actual, station, now):
+            conn.execute("UPDATE batch SET finish_ack_at = ? WHERE id = ?", (now, batch_id))
+    return get_batch(conn, batch_id, runner)
+
+
+def preview_stock(conn: sqlite3.Connection, payload) -> dict:
+    """Bestandsstatus vor dem Anlegen (K10-15): gleiche Eingabe wie ``POST /calculation``; Bedarf je Rohstoff
+    aus der Zusammenfassung des ganzen Auftrags (alle Teige, Unterrezepte aufgelöst, Handzugaben nach Bedarf zählen nicht)."""
+    from ..calculation.service import calculate
+    result = calculate(conn, payload)
+    rows = result.get("order_summary") or result.get("summary") or []
+    needs: dict[int, int] = {}
+    for r in rows:
+        rm = r.get("raw_material") or {}
+        if rm.get("id") is None or r.get("hand_only") or not r.get("target_g"):
+            continue
+        needs[rm["id"]] = needs.get(rm["id"], 0) + int(r["target_g"])
+    items = stock.need_status(conn, needs)
+    return {"items": items, "short": [i for i in items if i["stock_status"] == "short"],
+            "alert": [i for i in items if i["stock_status"] == "alert"]}
 
 
 def skip_item(conn, batch_id: int, payload, runner=None, *, now: str | None = None) -> dict:

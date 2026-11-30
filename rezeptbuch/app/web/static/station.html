@@ -142,6 +142,33 @@
   table.list tr.pick td { cursor: pointer; }
   .big-msg { font-size: 4vh; font-weight: 700; margin: 2vh 0 1vh; }
   .text-block { font-size: 3vh; white-space: pre-line; background: var(--panel); border-radius: 12px; padding: 1.4vh 1.4vw; border: 2px solid var(--line); }
+
+  /* Vorwahl und Rezeptübersicht (Modul 10 C2-a) */
+  .pre-title { display: flex; flex-direction: column; margin-bottom: 1vh; }
+  .pre-title .t { font-size: 3.6vh; font-weight: 700; } .pre-title .s { font-size: 2.2vh; color: var(--muted); }
+  .pre-head { display: flex; align-items: center; gap: 1vw; }
+  .pre-head .grow, .pre-foot .grow { flex: 1; }
+  .pre-tabs, .pre-search, .pre-opts, .pre-tiles, .pre-doughs { display: flex; flex-wrap: wrap; gap: .8vw; margin: 1vh 0; align-items: center; }
+  .pre button { font-size: 2.6vh; min-height: 7vh; padding: 0 1.4vw; font-weight: 600; }
+  .pre-search input { font-size: 2.8vh; min-height: 7vh; flex: 1; padding: 0 1vw; }
+  .pre-search button.wide { flex: 1; text-align: left; }
+  .pre-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: .8vw; }
+  .pre-grid .tile { display: flex; flex-direction: column; align-items: flex-start; min-height: 11vh; padding: .8vh .8vw; text-align: left; }
+  .pre-grid .tile .num { font-size: 2vh; color: var(--muted); } .pre-grid .tile .name { font-size: 2.4vh; }
+  .pre-pages { display: flex; align-items: center; justify-content: center; gap: 2vw; margin-top: 1vh; font-size: 2.4vh; }
+  .pre-sec { font-size: 2.2vh; color: var(--muted); margin-top: 1.2vh; }
+  button.pre-tile { display: flex; flex-direction: column; align-items: flex-start; min-width: 16vw; min-height: 10vh; }
+  button.pre-tile .l { font-size: 2vh; color: var(--muted); } button.pre-tile .v { font-size: 3.2vh; font-weight: 700; }
+  button.pre-tile.set { border-color: var(--accent); }
+  .pre-count { display: flex; gap: .3vw; }
+  .pre-demand { margin-top: 1.4vh; padding: 1vh 1vw; border-radius: 10px; background: var(--panel); border: 2px solid var(--line); font-size: 3vh; font-weight: 700; }
+  .pre-demand.bad { background: #fde8e8; color: #8a1c1c; } .pre-demand .warn { font-size: 2.2vh; font-weight: 600; color: #6b5200; }
+  .pre-doughs .cnt { font-size: 3.4vh; font-weight: 700; min-width: 4vw; text-align: center; } .pre-doughs .lbl { font-size: 2.4vh; }
+  .pre-foot { display: flex; gap: 1vw; margin-top: 1.6vh; }
+  .pre-foot button.go, .pre button.go { background: var(--ok); border-color: var(--ok); color: #fff; }
+  table.ov tr.short td { background: #fde1e1; } table.ov tr.alert td { background: #fff1cc; } table.ov .stk { font-size: 2vh; }
+  table.ov tr.hidden { display: none; } table.ov td.dim { color: var(--muted); font-size: 2.1vh; } table.ov button.tog { min-height: 4vh; padding: 0 .6vw; }
+  .pre-opts .day { font-size: 2.6vh; min-width: 16vw; text-align: center; }
 </style>
 </head>
 <body>
@@ -172,7 +199,7 @@
   <button type="button" id="b-start" class="go">Start</button>
   <button type="button" id="b-pause">Pause</button>
   <button type="button" id="b-cancel">Abbruch</button>
-  <button type="button" id="b-select" disabled>Vorwahl</button>
+  <button type="button" id="b-select">Vorwahl</button>
   <button type="button" id="b-orders" disabled>Produktionsliste</button>
   <button type="button" id="b-compact" class="hidden">Kompakt</button>
   <button type="button" id="b-batches">Chargen</button>
@@ -190,6 +217,7 @@
     <button type="button" id="c-exit" class="keep">✕ Normale Ansicht</button></div>
 </div>
 <script src="../ui/common.js"></script>
+<script src="../ui/preselect.js"></script>
 <script>
 "use strict";
 (function () {
@@ -207,6 +235,7 @@
     station: null,          // Waage dieser Station (Live „scale“)
     weigh: null,            // Live „weigh“ dieser Station
     configured: true,
+    mode: "weigh",          // Betriebsart dieser Station: weigh | hand (Handquittung, M09-15)
     liveOk: false, serverOk: true,
   };
 
@@ -218,6 +247,9 @@
     silent: "Waage sendet nicht",
     scale: "Waage aus oder nicht verbunden",
   };
+
+  const isHand = () => S.mode === "hand";
+  const ready = () => isHand() || S.configured;       // Handquittung braucht keine eingerichtete Waage
 
   function today() {
     const d = new Date();
@@ -262,6 +294,7 @@
   function lock() { document.body.classList.toggle("locked", !S.liveOk || !S.serverOk); }
   function scaleNotice() {
     const s = S.station;
+    if (isHand()) { ["scale", "capacity"].forEach((k) => RB.notice.clear(k)); return; }
     if (!S.configured) { RB.notice.set("scale", "orange", "Waage " + ST + " ist nicht eingerichtet."); return; }
     if (!s) { RB.notice.clear("scale"); return; }
     if (s.status === "offline") RB.notice.set("scale", "red", "Waage getrennt: " + (OFFLINE_TEXT[s.offline_reason] || "keine Werte"));
@@ -386,6 +419,10 @@
       if (s) { S.station = s; $("h-station").textContent = s.name || ("Waage " + ST); }
       else $("h-station").textContent = "Waage " + ST;
     } catch (e) { $("h-station").textContent = "Waage " + ST; }
+    try {
+      const m = (await RB.api("station-modes")).modes.find((x) => x.station === ST);
+      S.mode = m && m.active ? m.mode : "weigh";
+    } catch (e) { S.mode = "weigh"; }
     scaleNotice();
   }
 
@@ -398,7 +435,8 @@
       if (S.mine && m.batch_id && (m.batch_id !== S.mine.id || m.position !== S.mine.current_position)) refresh();
       else if (prev && prev.container_step !== m.container_step) refresh();
       else update();
-    } else if (m.type === "batch" || m.type === "orders") refresh();
+    } else if (m.type === "batch") refresh();
+    else if (m.type === "orders") loadStation().then(refresh);
   }
   function onLiveState(ok) {
     S.liveOk = ok;
@@ -417,6 +455,7 @@
       lastKey = built.key;
       const main = $("main");
       main.textContent = "";
+      main.classList.remove("pre");
       updater = built.build(main) || null;
     }
     update();
@@ -541,7 +580,7 @@
     renderBars();
   }
   function renderBars() {
-    const weighing = Boolean(S.mine && S.mine.status === "running") && S.view !== "batches";
+    const weighing = Boolean(S.mine && S.mine.status === "running") && S.view !== "batches" && S.view !== "preselect";
     document.body.classList.toggle("bar-hidden", weighing && !barOpen);
     $("s-more").classList.toggle("hidden", !weighing);
     $("s-more").classList.toggle("open", barOpen);
@@ -564,10 +603,16 @@
     pause.classList.toggle("on", Boolean(myPaused && !b));
     pause.disabled = !(running || (myPaused && !b));
     $("b-cancel").disabled = !(running || (b && b.status === "paused"));
-    $("b-start").disabled = Boolean(b) || !nextOrder() || !S.configured;
+    $("b-start").disabled = Boolean(b) || !nextOrder() || !ready();
+    $("b-select").classList.toggle("primary", S.view === "preselect");
   }
 
+  const pre = RBPre.create({
+    st: ST, today: today, info: info, act: act, refresh: refresh, busy: () => Boolean(S.mine),
+    goTo: (v) => { S.view = v; render(); },
+  });
   function buildView() {
+    if (S.view === "preselect") return { key: "preselect", build: (m) => pre.build(m) };
     if (S.view === "batches") return { key: "batches|" + JSON.stringify(S.orders.map((o) => [o.id, o.status, o.doughs.map((d) => d.batch && d.batch.status)])), build: viewBatches };
     const b = S.mine;
     if (b) {
@@ -628,7 +673,12 @@
     // Endgültig weglassen nur noch in der Übersicht.
     const skipBtn = () => btn("Zutat überspringen", "skip", skipCurrent);
 
-    if (cur.kind === "units") {
+    if (isHand() && cur.kind === "weigh") {
+      // Betriebsart Handquittung (M09-15): Zutat von Hand abmessen, antippen = Ist gleich Soll
+      area.appendChild(el("div", "Von Hand abmessen: " + g(cur.rest_target_g) + " (± " + g(cur.tolerance_g) + ")", "big-msg"));
+      if (cur.units_target && cur.units_acked) area.appendChild(el("div", cur.units_target + " × " + cur.unit_label + " erledigt, Rest abmessen", "item-sub"));
+      bigRow.appendChild(btn("Quittieren (Handquittung)", "go", (bt) => act(bt, "batches/" + b.id + "/quit", { station: ST, position: cur.position }, 1000)));
+    } else if (cur.kind === "units") {
       area.appendChild(el("div", cur.units_target + " × " + cur.unit_label + " zugeben (" + g(cur.units_target * cur.unit_size_g) + ")", "big-msg"));
       if (cur.rest_target_g) area.appendChild(el("div", "danach " + g(cur.rest_target_g) + " wiegen", "item-sub"));
       bigRow.appendChild(btn(cur.units_target + " × " + cur.unit_label + " quittieren", "go", (bt) => act(bt, "batches/" + b.id + "/units", { station: ST, position: cur.position }, 1000)));
@@ -646,7 +696,7 @@
     }
 
     let updateFn = null;
-    if (cur.kind === "weigh") {
+    if (cur.kind === "weigh" && !isHand()) {
       if (cur.units_target && cur.units_acked) { sub.textContent = cur.units_target + " × " + cur.unit_label + " erledigt, Rest wiegen"; sub.classList.remove("hidden"); main.insertBefore(sub, area); }
       const grid = el("div", null, "sollist");
       const soll = el("div", null, "box");
@@ -696,6 +746,7 @@
     bigRow.appendChild(skipBtn());
     area.appendChild(bigRow);
     const more = el("div", null, "more-actions");
+    if (isHand()) return updateFn;
     if (cur.kind === "weigh") more.appendChild(btn("Tara", "", (bt) => act(bt, "batches/" + b.id + "/tare", { station: ST })));
     more.appendChild(btn("Behälter" + (b.container_g === null || b.container_g === undefined ? "" : " (" + g(b.container_g) + ")"), "", containerMenu));
     more.appendChild(btn("Behälter wechseln", "", (bt) => act(bt, "batches/" + b.id + "/container", { station: ST, action: "change" })));
@@ -857,15 +908,17 @@
   }
 
   function viewStart(main) {
-    if (!S.configured) {
+    if (!ready()) {
       main.appendChild(el("div", "Waage " + ST + " ist nicht eingerichtet.", "big-msg"));
       main.appendChild(el("div", "Einrichten im Admin-Bereich unter „Waagen“ (Menü 🔒).", "item-sub"));
       return null;
     }
-    const upd = scaleBlock(main);
-    const actions = el("div", null, "actions");
-    handButtons(actions);
-    main.appendChild(actions);
+    const upd = isHand() ? null : scaleBlock(main);
+    if (!isHand()) {
+      const actions = el("div", null, "actions");
+      handButtons(actions);
+      main.appendChild(actions);
+    } else main.appendChild(el("div", "Betriebsart Handquittung – Zutaten werden von Hand abgemessen und quittiert.", "hint"));
     const cards = el("div", null, "cards");
     S.batches.filter((x) => !(x.owner_station === ST && x.status !== "paused")).forEach((x) => {
       const fixedElse = x.fixed_station && x.fixed_station !== ST;
@@ -1007,7 +1060,8 @@
   $("b-batches").addEventListener("click", () => { S.view = S.view === "batches" ? "weigh" : "batches"; render(); });
   // Planer ohne PIN (K10-P5), ausblendbar über den Admin-Schalter „Planer in der Vorwahl anzeigen“
   $("b-planner").addEventListener("click", () => { location.href = RB.BASE + "planer"; });
-  RB.api("settings/planner").then((s) => $("b-planner").classList.toggle("hidden", !s.in_preselection)).catch(() => { /* bleibt aus */ });
+  // C2-a: die Planer-Taste sitzt jetzt in der Vorwahl (unten bleibt die Taste ausgeblendet)
+  $("b-select").addEventListener("click", () => { S.view = S.view === "preselect" ? "weigh" : "preselect"; render(); });
   $("b-start").addEventListener("click", (ev) => {
     const n = nextOrder();
     if (!n) return;

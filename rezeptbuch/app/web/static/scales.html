@@ -60,6 +60,7 @@
     <span><span id="dot-bridge" class="dot"></span>Waagen-Add-on: <b id="bridge-text">–</b></span>
   </div>
   <div id="msg" class="msg hidden" role="alert"></div>
+  <div id="modes" class="cards"></div>
   <div id="cards" class="cards"></div>
   <p class="small">Tara rechnet der Wiegeablauf (Modul 09, Prüfseite „Ablauf“). „Null“ nur bei leerer Waage
     (bis ±50 g) – sonst lehnt das Waagen-Add-on den Befehl ab und das Gewicht ändert sich nicht.</p>
@@ -219,6 +220,36 @@ function render() {
   }
 }
 
+// ---------------------------------------------------------------- Betriebsart je Station (M09-15)
+
+async function loadModes() {
+  const box = $("modes");
+  let data;
+  try { data = await api("station-modes"); } catch (e) { return; }
+  box.textContent = "";
+  (data.modes || []).filter((m) => m.active).forEach((m) => {
+    const card = el("div", null, "card");
+    card.appendChild(el("h2", (m.name || ("Station " + m.station)) + " – Betriebsart"));
+    card.appendChild(el("div", "Wiegen: mit der Waage. Handquittung: jede Zutat wird am Tablet getippt, Ist = Soll, bestandsgeführte Rohstoffe werden abgebucht.", "note"));
+    [["weigh", "Wiegen"], ["hand", "Handquittung"]].forEach((o) => {
+      const b = el("button", o[1] + (m.mode === o[0] ? " ✓" : "")); b.type = "button";
+      b.disabled = m.mode === o[0];
+      b.addEventListener("click", async () => {
+        try {
+          await api("admin/station-modes/" + m.station, { method: "PUT", body: { mode: o[0] } });
+          showMsg((m.name || ("Station " + m.station)) + ": " + o[1], "info");
+          loadModes();
+        } catch (e) {
+          if (e.status === 401) { toLogin("waagen"); return; }
+          showMsg(e.message, "error");
+        }
+      });
+      card.appendChild(b);
+    });
+    box.appendChild(card);
+  });
+}
+
 async function setActive(nr, on) {
   try {
     await api("admin/stations/" + nr, { method: "PATCH", body: { active: on } });
@@ -268,6 +299,7 @@ async function start() {
   try { const info = await api("system/info"); $("probe").classList.toggle("hidden", info.pin_is_default !== true); } catch (e) { /* egal */ }
   if (!token) { toLogin(); return; }
   if (!(await checkSession())) return;
+  loadModes();
   connect();
 }
 start();

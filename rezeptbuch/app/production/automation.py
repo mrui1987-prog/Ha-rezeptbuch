@@ -15,7 +15,7 @@ import logging
 import sqlite3
 
 from ..errors import ServiceError
-from . import batches
+from . import batches, modes
 from .runner import ProductionRunner
 from .weigh import EMPTY_LIMIT_G, capacity_warning, zone
 
@@ -58,6 +58,8 @@ def _station_tick(conn: sqlite3.Connection, runner: ProductionRunner, station: i
     s = runner.settings
     sw, sample, _events = runner.observe(station)
     row = _active_batch(conn, station)
+    if modes.station_mode(conn, station) == "hand":
+        row = None          # Handquittung (M09-15): keine Pause, Auto-Quittung oder Abschluss durch Abnehmen
     flow = runner.flow(station)
     message = {"type": "weigh", "station": station, "batch_id": None, "position": None, "status": sample.status}
 

@@ -93,3 +93,19 @@ def test_scan_page():
     assert 'id="modes"' in res.text and 'capture="environment"' in res.text
     assert 'href="scannen"' in client.get("/").text
     assert 'href="kameratest"' not in client.get("/").text
+
+
+def test_preselect_c2a_0_10_56():
+    """Vorwahl C2-a: Skript eingebunden, Taste aktiv, Handquittung und Betriebsart in der Oberfläche."""
+    text = (STATIC / "station.html").read_text(encoding="utf-8")
+    assert '<button type="button" id="b-select">Vorwahl</button>' in text
+    assert 'src="../ui/preselect.js"' in text and "RBPre.create" in text
+    for needle in ('"station-modes"', "/quit", "Quittieren (Handquittung)", 'S.view === "preselect"'):
+        assert needle in text, needle
+    js = (STATIC / "ui" / "preselect.js").read_text(encoding="utf-8")
+    for needle in ('"calculation"', '"calculation/stock"', '"orders"', "In Produktionsliste", "Jetzt starten",
+                   "Zugang buchen", "Fest an dieser Waage", "Zusammenfassung"):
+        assert needle in js, needle
+    assert "innerHTML" not in js and "alert(" not in js and "confirm(" not in js
+    scales = (STATIC / "scales.html").read_text(encoding="utf-8")
+    assert "station-modes" in scales and "Handquittung" in scales

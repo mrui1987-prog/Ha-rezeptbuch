@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.10.56 – Vorwahl an der Station (Modul 10 C2-a) und Betriebsart Handquittung
+
+- Taste „Vorwahl“: Rezept wählen (Gruppen, Nummer/Name), Menge festlegen (Stück, Gesamtteig, Chargengrößen, Mehl gesamt, Faktor, Leitrohstoff, Obergrenze nur für diesen Auftrag, Anzahl Teige), Rezeptübersicht mit Zeilen/Zusammenfassung, Teig-Reitern und Bestandsfarben, „Zugang buchen“, „Jetzt starten“ und „In Produktionsliste“. Die Oberfläche rechnet nichts, alles kommt von `POST /calculation`.
+- Neu `POST /calculation/stock`: Bestandsprüfung vor dem Anlegen (gleiche Eingabe wie die Rechnung).
+- Betriebsart je Station: Wiegen oder Handquittung (M09-15). `GET /station-modes`, `PUT /admin/station-modes/{station}` (Admin), Schalter unter „Waagen“. Handquittung: `POST /batches/{id}/quit` quittiert Ist = Soll, bucht den Bestand, Übergabe und Pause bleiben möglich; keine Waage nötig.
+- Planer-Taste jetzt in der Vorwahl.
+
 ## 0.10.55 – Inventur: Warnung bei Zählung außerhalb der Zwischeninventur
 - Wird in einer Zwischeninventur ein Rohstoff ohne Haken gezählt, zeigt die Vorschau den Hinweis „außerhalb des Umfangs gezählt – wird beim Abschluss mitgebucht“.
 

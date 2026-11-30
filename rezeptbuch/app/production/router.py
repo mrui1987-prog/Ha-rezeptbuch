@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, Request, Response
 
 from ..auth.dependencies import require_admin
 from ..deps import get_db
-from . import batches, orders
+from . import batches, modes, orders
 from .runner import ProductionRunner
 from .settings import describe_settings, save_settings
 
@@ -71,10 +71,42 @@ def order_stock(order_id: int, dough_index: int | None = None, db: sqlite3.Conne
     return batches.order_stock(db, order_id, dough_index)
 
 
+def _runner_for(db: sqlite3.Connection, runner: ProductionRunner, payload) -> ProductionRunner | None:
+    """An einer Station in der Betriebsart „Handquittung“ (M09-15) läuft der Ablauf ohne Waage (Runner ``None``);
+    gesendet wird trotzdem über den echten Runner."""
+    station = payload.get("station") if isinstance(payload, dict) else None
+    try:
+        return None if modes.station_mode(db, int(station)) == "hand" else runner
+    except (TypeError, ValueError):
+        return runner
+
+
 @router.post("/orders/{order_id}/start", status_code=201)
 def start(order_id: int, request: Request, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
     runner = get_runner(request)
-    return _batch_event(runner, batches.start_dough(db, order_id, payload, runner), "started")
+    return _batch_event(runner, batches.start_dough(db, order_id, payload, _runner_for(db, runner, payload)),
+                        "started")
+
+
+@router.post("/calculation/stock")
+def calculation_stock(payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
+    """Bestandsstatus vor dem Anlegen (K10-15): Eingabe wie ``POST /calculation``, ohne PIN, ändert nichts."""
+    return batches.preview_stock(db, payload)
+
+
+# -- Betriebsart je Station (M09-15) -----------------------------------------------------------
+
+@router.get("/station-modes")
+def read_station_modes(db: sqlite3.Connection = Depends(get_db)):
+    return modes.describe_modes(db)
+
+
+@router.put("/admin/station-modes/{station}", dependencies=[Depends(require_admin)])
+def write_station_mode(station: int, request: Request, payload: dict = Body(...),
+                       db: sqlite3.Connection = Depends(get_db)):
+    data = modes.set_station_mode(db, station, payload.get("mode"))
+    get_runner(request).broadcast({"type": "orders"})
+    return data
 
 
 # -- Chargen ----------------------------------------------------------------------------
@@ -92,7 +124,7 @@ def get_batch(batch_id: int, request: Request, db: sqlite3.Connection = Depends(
 def _action(name: str, func, event: str, **kw):
     def endpoint(batch_id: int, request: Request, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
         runner = get_runner(request)
-        data = func(db, batch_id, payload, runner, **kw)
+        data = func(db, batch_id, payload, _runner_for(db, runner, payload), **kw)
         if event == "acked" and data["status"] == "done":
             return _batch_event(runner, data, "finished_dough")
         return _batch_event(runner, data, event)
@@ -104,6 +136,7 @@ _action("select", batches.select_item, "selected")
 _action("units", batches.ack_units, "acked")
 _action("ack", batches.ack_weighed, "acked")
 _action("hand", batches.ack_hand, "acked")
+_action("quit", batches.quit_item, "acked")
 _action("skip", batches.skip_item, "acked")
 _action("sub-check", batches.check_sub, "acked")
 _action("tare", batches.tare, "tared")
