@@ -161,3 +161,14 @@ def test_admin_cards_script_stufe2_teil2():
     assert "table.rb-cards" in (STATIC / "ui" / "admin.css").read_text(encoding="utf-8")
     for name in ("admin", "recipes", "calc", "planner", "production", "scales"):
         assert '"ui/admin.js"' in (STATIC / f"{name}.html").read_text(encoding="utf-8"), name
+
+
+def test_station_extra_views_stufe3():
+    """Stufe 3: drei Ansichten zum Ausprobieren (Fokus hell/dunkel, Kompakt plus), Normal und Kompakt bleiben."""
+    html = (STATIC / "station.html").read_text(encoding="utf-8")
+    assert 'src="../ui/stationviews.js"' in html and "RBViews.create" in html and "renderViews()" in html
+    assert 'id="compact"' in html and 'id="c-exit"' in html                          # Kompaktansicht unverändert da
+    js = (STATIC / "ui" / "stationviews.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in js and "alert(" not in js and "confirm(" not in js
+    for mode in ("focus-light", "focus-dark", "plus", "compact", "normal"):
+        assert f'"{mode}"' in js

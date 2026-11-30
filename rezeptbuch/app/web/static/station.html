@@ -73,6 +73,84 @@
   #compact .c-ist { font-size: 12vh; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
   #compact .c-fine-lbl { position: absolute; left: 2.4vw; top: 50%; transform: translateY(-50%); font-size: 8vh; line-height: 1; font-weight: 700;
     color: #e7ecf1; text-shadow: 0 2px 6px rgba(0, 0, 0, .55); pointer-events: none; }
+
+  /* ---------- Weitere Ansichten zum Ausprobieren (ui/stationviews.js, Stufe 3, Michael 30.11.2026) ---------- */
+  .xv { position: fixed; inset: 0; z-index: 30; background: var(--bg); color: var(--text); }
+  .xv.hidden { display: none; }
+  body.xv-on #corner { position: relative; z-index: 31; }
+  body.xv-on #notice { position: fixed; left: 26vw; right: 1vw; top: 1vh; z-index: 32; }
+  .xv .xv-corner { grid-area: corner; }
+  .xv .xv-lbl { font-size: 2vh; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .xv button { font-size: 3vh; font-weight: 700; min-height: 0; }
+  .xv button.skip { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .xv .xv-view { font-size: 2.4vh; }
+  .xv .num { font-variant-numeric: tabular-nums; }
+  .xv .bar { margin: 0; border-radius: 14px; }
+  /* Fokus */
+  .xv-focus { height: 100%; display: grid; gap: 1vh .8vw; padding: 0 .8vw 1vh 0;
+    grid-template-columns: 25vw 1fr; grid-template-rows: 29vh 1fr 13vh;
+    grid-template-areas: "corner head" "list main" "keys keys"; }
+  .xv-focus.hidden, .xv-plus.hidden { display: none; }
+  .xv-head { grid-area: head; background: var(--panel); border-bottom: 4px solid #b8892b; border-radius: 0 0 14px 14px;
+    padding: 1.4vh 1.6vw; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+  .xv-info { font-size: 2.5vh; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xv-namerow { display: flex; align-items: flex-end; justify-content: space-between; gap: 2vw; min-width: 0; }
+  .xv-namecol { flex: 1; min-width: 0; }
+  .xv-name { font-size: 9vh; font-weight: 800; line-height: 1.05; white-space: nowrap; overflow: hidden; }
+  .xv-sollcol { text-align: right; flex: 0 0 auto; }
+  .xv-soll { font-size: 8vh; font-weight: 800; line-height: 1; white-space: nowrap; }
+  .xv-list { grid-area: list; background: var(--panel); border-radius: 14px; padding: 1.4vh 1vw; display: flex; flex-direction: column;
+    gap: .8vh; overflow: hidden; margin-left: .8vw; }
+  .xv-row { display: flex; justify-content: space-between; gap: .6vw; font-size: 2.5vh; }
+  .xv-row .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xv-row.done { color: var(--muted); } .xv-row.cur { color: var(--accent); font-weight: 800; }
+  .xv-foot-s { margin-top: auto; font-size: 2.2vh; color: var(--muted); }
+  .xv-main { grid-area: main; background: var(--panel); border-radius: 14px; padding: 1vh 1.6vw 1.4vh; display: flex; flex-direction: column;
+    gap: 1.2vh; min-width: 0; overflow: hidden; }
+  .xv-ist { font-size: 30vh; font-weight: 800; line-height: 1.12; margin-top: -2vh; white-space: nowrap; overflow: hidden; letter-spacing: -.02em; }
+  .xv-ist.low { color: #a07c00; } .xv-ist.ok { color: var(--ok); } .xv-ist.high { color: var(--high); } .xv-ist.none { color: var(--grey); }
+  .xv .xv-bar { height: 11vh; flex: 0 0 auto; }
+  .xv-rest { font-size: 3.4vh; color: var(--muted); } .xv-rest b { color: var(--text); }
+  .xv-fnote { font-size: 2.8vh; color: #8a5a00; font-weight: 600; }
+  .xv.dark .xv-fnote { color: #ffd978; }
+  .xv-fnote.hidden { display: none; }
+  .xv-next { margin-top: auto; font-size: 2.8vh; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xv-keys { grid-area: keys; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .8vw; padding-left: .8vw; }
+  /* Fokus dunkel */
+  .xv.dark { background: #20262d; color: #fff; }
+  .xv.dark .xv-head, .xv.dark .xv-list, .xv.dark .xv-main { background: #2c343d; }
+  .xv.dark .xv-info, .xv.dark .xv-lbl, .xv.dark .xv-rest, .xv.dark .xv-next, .xv.dark .xv-row.done, .xv.dark .xv-foot-s { color: #aeb8c2; }
+  .xv.dark .xv-rest b { color: #fff; } .xv.dark .xv-row.cur { color: #7fb0ff; }
+  .xv.dark .xv-ist.low { color: #ffd84a; } .xv.dark .xv-ist.ok { color: #4cd964; } .xv.dark .xv-ist.high { color: #ff5a5a; }
+  .xv.dark .bar { background: #3a434d; } .xv.dark .bar .zone { background: rgba(46, 157, 58, .45); }
+  .xv.dark button:not(.go):not(.skip) { background: #3a434d; border-color: #5b6672; color: #fff; }
+  /* Kompakt plus (immer dunkel) */
+  .xv-plus { height: 100%; display: grid; gap: 1vh .8vw; padding: 0 .8vw 1vh 0;
+    grid-template-columns: 25vw 1fr; grid-template-rows: 11vh 17vh 1fr 6vh;
+    grid-template-areas: "corner head" "corner keys" "stage stage" "foot foot"; }
+  .xv-phead { grid-area: head; display: flex; align-items: center; gap: 1.2vw; background: #2c343d; border-bottom: 4px solid #b8892b;
+    border-radius: 0 0 12px 12px; padding: 0 1.4vw; font-size: 2.6vh; color: #cfd6dd; min-width: 0; }
+  .xv-phead b { color: #fff; } .xv-phead .grow { flex: 1; }
+  .xv-ptext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xv-prog { width: 14vw; height: 1.4vh; background: #4a545f; border-radius: 9px; overflow: hidden; flex: 0 0 auto; }
+  .xv-prog i { display: block; height: 100%; background: var(--ok); }
+  .xv-pkeys { grid-area: keys; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .7vw; }
+  .xv-stage { grid-area: stage; display: flex; flex-direction: column; gap: 1.2vh; padding-left: .8vw; min-height: 0; }
+  .xv-note { background: #4a3a12; color: #ffd978; border-radius: 10px; padding: .9vh 1.2vw; font-size: 2.6vh; }
+  .xv-note.hidden { display: none; }
+  .xv .xv-coarse { flex: 3; height: auto; }
+  .xv .xv-fine { flex: 1; height: auto; min-height: 6vh; }
+  .xv-ovl { position: absolute; inset: auto 1.6vw 1.6vh 1.6vw; display: flex; align-items: flex-end; justify-content: space-between; gap: 2vw; pointer-events: none; }
+  .xv-plaque { background: rgba(25, 30, 36, .84); border-radius: 12px; padding: 1vh 1.4vw; min-width: 0; }
+  .xv-plaque:first-child { flex: 1 1 auto; max-width: 62%; }
+  .xv-pname { font-size: 8vh; font-weight: 800; line-height: 1.05; white-space: nowrap; overflow: hidden; }
+  .xv-psoll { font-size: 4.4vh; color: #e6ebf0; }
+  .xv-pist { font-size: 13vh; font-weight: 800; line-height: .95; white-space: nowrap; flex: 0 0 auto; }
+  .xv-pist.low { color: #ffd84a; } .xv-pist.ok { color: #4cd964; } .xv-pist.high { color: #ff5a5a; } .xv-pist.none { color: #aeb8c2; }
+  .xv-finelbl { position: absolute; left: 1.6vw; top: 50%; transform: translateY(-50%); font-size: 4vh; font-weight: 700; color: #e7ecf1;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, .55); pointer-events: none; }
+  .xv-foot { grid-area: foot; display: flex; align-items: center; padding-left: .8vw; font-size: 2.6vh; color: #cfd6dd;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #bottom { grid-area: bottom; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .6vw; padding: 1vh .8vw;
     background: #d5d9dd; }
   #bottom button { font-size: 3vh; font-weight: 600; }
@@ -232,6 +310,7 @@
 <script src="../ui/common.js"></script>
 <script src="../ui/preselect.js"></script>
 <script src="../ui/prodlist.js"></script>
+<script src="../ui/stationviews.js"></script>
 <script src="../ui/stockplan.js"></script>
 <script>
 "use strict";
@@ -475,7 +554,7 @@
     }
     update();
   }
-  function update() { if (updater) updater(); minusUpdate(); renderButtons(); renderCompact(); }
+  function update() { if (updater) updater(); minusUpdate(); renderButtons(); renderCompact(); renderViews(); }
   // Striche länger als 1 s (Behälter weg) → Hinweis „Waage im Minus“ mit Taste „Nullen“ (Michael 28.11.2026, 04:32)
   let minusBox = null, invalidSince = null, minusTimer = null;
   function minusUpdate() {
@@ -513,7 +592,7 @@
     const show = compact && b && b.status === "running" && cur && cur.kind === "weigh" && !step && S.view === "weigh";
     cBox.classList.toggle("hidden", !show);
     $("b-compact").classList.toggle("hidden", !(b && b.status === "running"));
-    $("b-compact").textContent = compact ? "Normal" : "Kompakt";
+    $("b-compact").textContent = "Ansicht: " + views.label() + " ▸";
     if (!show) return;
     const w = S.weigh && S.weigh.batch_id === b.id ? S.weigh : null;
     const target = w && w.target_g !== null && w.target_g !== undefined ? w.target_g : cur.rest_target_g;
@@ -539,11 +618,31 @@
     if (S.mine) act(ev.currentTarget, "batches/" + S.mine.id + "/container", { station: ST, action: "change" });
   });
   $("c-skip").addEventListener("click", (ev) => skipCurrent(ev.currentTarget));
-  $("c-exit").addEventListener("click", () => { compact = false; render(); });
+  $("c-exit").addEventListener("click", () => { views.setMode("normal"); compact = false; render(); });
   $("c-ack").addEventListener("click", (ev) => {
     const cur = current();
     if (S.mine && cur) act(ev.currentTarget, "batches/" + S.mine.id + "/ack", { station: ST, position: cur.position }, 1000);
   });
+
+  // ------------------------------------------------------------ Weitere Ansichten zum Ausprobieren (Stufe 3, Michael 30.11.2026)
+  const views = RBViews.create({
+    st: ST, g: g, makeBar: makeBar,
+    tare: (bt) => { if (S.mine) act(bt, "batches/" + S.mine.id + "/tare", { station: ST }); },
+    container: (bt) => { if (S.mine) containerMenu(bt); },
+    change: (bt) => { if (S.mine) act(bt, "batches/" + S.mine.id + "/container", { station: ST, action: "change" }); },
+    skip: (bt) => skipCurrent(bt),
+    ack: (bt) => { const cur = current(); if (S.mine && cur) act(bt, "batches/" + S.mine.id + "/ack", { station: ST, position: cur.position }, 1000); },
+    overview: () => { S.view = "overview"; render(); },
+    changed: () => { compact = views.isCompact(); render(); },
+  });
+  compact = views.isCompact();
+  function renderViews() {
+    const b = S.mine, cur = current();
+    const w = S.weigh && b && S.weigh.batch_id === b.id ? S.weigh : null;
+    const step = w ? w.container_step : null;
+    views.render({ show: !!(b && b.status === "running" && cur && cur.kind === "weigh" && !step && S.view === "weigh"),
+                   b: b, cur: cur, w: w });
+  }
 
   function nextOrder() {
     const open = S.orders.filter((o) => o.planned_date === today() && (o.status === "open" || o.status === "in_progress") &&
@@ -1094,7 +1193,7 @@
   // ------------------------------------------------------------ Tasten
   ["s-weigh", "s-overview", "s-note"].forEach((id) => $(id).addEventListener("click", () => { S.view = $(id).dataset.view; render(); }));
   $("s-more").addEventListener("click", () => setBar(!barOpen));
-  $("b-compact").addEventListener("click", () => { compact = !compact; S.view = "weigh"; setBar(false); render(); });
+  $("b-compact").addEventListener("click", () => { views.next(); compact = views.isCompact(); S.view = "weigh"; setBar(false); render(); });
   $("bottom").addEventListener("click", () => { if (barOpen) setBar(false); });
   $("b-batches").addEventListener("click", () => { S.view = S.view === "batches" ? "weigh" : "batches"; render(); });
   // Planer ohne PIN (K10-P5), ausblendbar über den Admin-Schalter „Planer in der Vorwahl anzeigen“

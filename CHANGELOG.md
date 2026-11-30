@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.10.65 – Oberfläche Stufe 3: drei zusätzliche Wiegeansichten zum Ausprobieren
+- Station: Die Taste „Ansicht“ (bisher „Kompakt“) schaltet reihum Normal → Kompakt → Fokus hell → Fokus dunkel → Kompakt plus; jedes Gerät merkt sich seine Wahl. Normal- und Kompaktansicht sind unverändert (Michael 30.11.2026).
+- **Fokus hell/dunkel:** Ist-Gewicht riesig über die ganze Breite, Soll rechts neben dem Zutatennamen, dicker Ampelbalken, „noch … g“, Hinweis, „Danach: …“; links schmale Fortschrittsliste mit Knetzeit; Tasten Tara, Behälter, Übersicht, Überspringen, Quittieren, Ansicht.
+- **Kompakt plus (dunkel):** Kompaktansicht mit Kopfzeile (Rezept, Teig, Zutat, Fortschrittsbalken), Hinweistext, Name/Soll/Ist auf dunklen Plaketten im Grobbalken, Feinbalken, Fußzeile mit „Danach“, Knetzeit und Restmenge.
+- Die neuen Ansichten zeigen nur an und benutzen dieselben Aktionen; Gebinde, Handzugabe, Unterrezept und Behälter-Schritte erscheinen wie bisher in der normalen Ansicht. Ecke oben links (Datum, Wetter, Uhr) bleibt frei. Neue Datei `ui/stationviews.js` (in `UI_FILES`). Keine API- oder Datenbankänderung.
+
 ## 0.10.64 – Oberfläche Stufe 2 (Teil 2): Listen am Handy als Karten
 - Neues Hilfsskript `ui/admin.js` (in `UI_FILES`), von allen Admin-Seiten zusammen mit `ui/admin.css` geladen: Tabellen mit Kopfzeile und mindestens 4 Spalten tragen die Spaltenüberschrift je Zelle.
 - Am Handy (bis 700 px) erscheinen diese Listen als Karten: zwei Spalten, Beschriftung klein über dem Wert, Tasten und Eingabefelder über die ganze Breite. Am PC unverändert als Tabelle.
