@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.10.63 – Fix: Schrift beim Darüberfahren mit der Maus nicht lesbar (Admin)
+- Meldung Michael 30.11., 13:51: Der aktive Reiter wurde beim Darüberfahren hell, die weiße Schrift war nicht mehr zu sehen. Hover ändert jetzt nur noch den Rand von Tasten; der aktive Reiter bleibt blau mit weißer Schrift, farbige Tasten behalten ihre Farbe.
+
 ## 0.10.62 – Oberfläche Stufe 2 (Teil 1): einheitliche Admin-Seiten
 - Neues gemeinsames Stylesheet `ui/admin.css` für Rohstoffe, Rezepte, Berechnung, Planer, Ablauf und Waagen (in `UI_FILES`). Jede Seite lädt es nach ihrem eigenen Stil: einheitliche Kopf-/Reiterleiste (weiß, Goldlinie, aktiver Reiter blau, bleibt oben stehen), Tasten und Felder mit gleicher Höhe und Rundung, ruhigere Tabellen, Meldungen, Karten und Fenster.
 - Handy: Reiterleiste in einer Zeile zum Wischen, breite Tabellen seitlich wischen, Felder 16 px (kein Heranzoomen unter iOS).

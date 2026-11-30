@@ -39,9 +39,9 @@ nav a, nav button, .tabs a, .tabs button {
   display: inline-flex; align-items: center; min-height: var(--a-tap); margin: 0; padding: .35rem .9rem;
   border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--a-text);
   font-size: 1rem; text-decoration: none; white-space: nowrap; cursor: pointer; }
-nav a:hover, nav button:hover, .tabs a:hover, .tabs button:hover { background: var(--a-accent-soft); }
+nav a:not(.active):hover, nav button:not(.active):hover, .tabs a:not(.active):hover, .tabs button:not(.active):hover {
+  background: var(--a-accent-soft); }
 nav .active, .tabs a.active { background: var(--a-accent); border-color: var(--a-accent); color: #fff; }
-nav .active:hover, .tabs a.active:hover { background: var(--a-accent); }
 nav .nav-home, .tabs .nav-home, #nav-logout, #btn-logout { border-color: var(--a-line); background: var(--a-panel); }
 
 /* Unterreiter */
@@ -55,7 +55,8 @@ nav .nav-home, .tabs .nav-home, #nav-logout, #btn-logout { border-color: var(--a
 button { font: inherit; font-size: 1rem; min-height: var(--a-tap); padding: .4rem .95rem; border: 1px solid var(--a-line);
   border-radius: var(--a-radius); background: var(--a-panel); color: var(--a-text); cursor: pointer;
   touch-action: manipulation; transition: background .12s, border-color .12s; }
-button:hover:not(:disabled) { border-color: var(--a-accent); background: #f7f9fc; }
+/* Hover nur am Rand: farbige Tasten (aktiv, blau, grün …) behalten Hintergrund und Schrift */
+button:hover:not(:disabled) { border-color: var(--a-accent); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .45; cursor: default; }
 button.small { min-height: 2rem; padding: .2rem .6rem; font-size: .92rem; }
