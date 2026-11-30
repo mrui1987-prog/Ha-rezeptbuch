@@ -105,4 +105,22 @@ td.num, th.num, .num { font-variant-numeric: tabular-nums; }
   input, select, textarea, button { font-size: 16px; }
   /* breite Tabellen seitlich wischen */
   table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  /* Listen als Karten (Teil 2): ui/admin.js markiert Tabellen mit Kopfzeile und ≥ 4 Spalten */
+  table.rb-cards { display: block; overflow: visible; border: 0; background: transparent; }
+  table.rb-cards thead, table.rb-cards tbody, table.rb-cards tr, table.rb-cards td { display: block; width: auto; }
+  table.rb-cards tr.rb-head, table.rb-cards thead { display: none; }
+  table.rb-cards tr { display: grid; grid-template-columns: 1fr 1fr; gap: .15rem .9rem; background: var(--a-panel);
+    border: 1px solid var(--a-line); border-radius: 10px; box-shadow: var(--a-shadow); margin: 0 0 .6rem; padding: .5rem .75rem; }
+  table.rb-cards td { border: 0; padding: .15rem 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+  table.rb-cards td::before { content: attr(data-label); display: block; color: var(--a-muted); font-size: .78rem;
+    font-weight: 600; line-height: 1.2; }
+  table.rb-cards td[data-label=""]::before { content: none; }
+  table.rb-cards td:empty { display: none; }
+  table.rb-cards td:has(button), table.rb-cards td:has(input:not([type=checkbox]):not([type=radio])),
+  table.rb-cards td:has(select), table.rb-cards td:has(textarea) { grid-column: 1 / -1; }
+  table.rb-cards td input:not([type=checkbox]):not([type=radio]), table.rb-cards td select, table.rb-cards td textarea { width: 100%; }
+  table.rb-cards tr.rb-wide { display: block; }
+  table.rb-cards tr.rb-wide td::before { content: none; }
+  tbody tr:hover td { background-color: transparent; }
 }

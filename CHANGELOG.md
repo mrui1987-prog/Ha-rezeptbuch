@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.10.64 – Oberfläche Stufe 2 (Teil 2): Listen am Handy als Karten
+- Neues Hilfsskript `ui/admin.js` (in `UI_FILES`), von allen Admin-Seiten zusammen mit `ui/admin.css` geladen: Tabellen mit Kopfzeile und mindestens 4 Spalten tragen die Spaltenüberschrift je Zelle.
+- Am Handy (bis 700 px) erscheinen diese Listen als Karten: zwei Spalten, Beschriftung klein über dem Wert, Tasten und Eingabefelder über die ganze Breite. Am PC unverändert als Tabelle.
+- Ausnahmen: Tabellen mit Klasse `no-cards`, in Fenstern oder mit zusammengefassten Kopfzellen. Keine Funktions-, API- oder Datenbankänderung.
+
 ## 0.10.63 – Fix: Schrift beim Darüberfahren mit der Maus nicht lesbar (Admin)
 - Meldung Michael 30.11., 13:51: Der aktive Reiter wurde beim Darüberfahren hell, die weiße Schrift war nicht mehr zu sehen. Hover ändert jetzt nur noch den Rand von Tasten; der aktive Reiter bleibt blau mit weißer Schrift, farbige Tasten behalten ihre Farbe.
 

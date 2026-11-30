@@ -117,8 +117,12 @@
 (function () {
   var l = document.createElement("link");
   l.rel = "stylesheet";
-  l.href = location.pathname.replace(/\/admin(\/.*)?$/, "/") + "ui/admin.css";
+  var base = location.pathname.replace(/\/admin(\/.*)?$/, "/");
+  l.href = base + "ui/admin.css";
   document.head.appendChild(l);
+  var s = document.createElement("script");
+  s.src = base + "ui/admin.js";
+  document.head.appendChild(s);
 })();
 </script>
 </head>

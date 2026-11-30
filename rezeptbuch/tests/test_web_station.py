@@ -152,3 +152,12 @@ def test_admin_pages_load_shared_style_stufe2():
         html = (STATIC / f"{name}.html").read_text(encoding="utf-8")
         assert '"ui/admin.css"' in html, name
         assert html.index("ui/admin.css") > html.index("</style>"), name      # nach dem eigenen Stil
+
+
+def test_admin_cards_script_stufe2_teil2():
+    """Stufe 2 Teil 2: jede Admin-Seite lädt ui/admin.js; Karten-Ansicht am Handy nur per CSS, keine Logik."""
+    js = (STATIC / "ui" / "admin.js").read_text(encoding="utf-8")
+    assert "rb-cards" in js and "innerHTML" not in js and "data-label" in js
+    assert "table.rb-cards" in (STATIC / "ui" / "admin.css").read_text(encoding="utf-8")
+    for name in ("admin", "recipes", "calc", "planner", "production", "scales"):
+        assert '"ui/admin.js"' in (STATIC / f"{name}.html").read_text(encoding="utf-8"), name
