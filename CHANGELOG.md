@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.10.57 – Fix: Station nach 0.10.56 nicht bedienbar (preselect.js 404)
+- Der Server lieferte `/ui/preselect.js` nicht aus (fehlte in der Liste `UI_FILES`), dadurch brach die Stationsseite ab. Datei ergänzt. Neuer Test ruft jede Datei in `ui/` und jede von den Seiten eingebundene `ui/…`-Datei tatsächlich ab.
+
 ## 0.10.56 – Vorwahl an der Station (Modul 10 C2-a) und Betriebsart Handquittung
 
 - Taste „Vorwahl“: Rezept wählen (Gruppen, Nummer/Name), Menge festlegen (Stück, Gesamtteig, Chargengrößen, Mehl gesamt, Faktor, Leitrohstoff, Obergrenze nur für diesen Auftrag, Anzahl Teige), Rezeptübersicht mit Zeilen/Zusammenfassung, Teig-Reitern und Bestandsfarben, „Zugang buchen“, „Jetzt starten“ und „In Produktionsliste“. Die Oberfläche rechnet nichts, alles kommt von `POST /calculation`.

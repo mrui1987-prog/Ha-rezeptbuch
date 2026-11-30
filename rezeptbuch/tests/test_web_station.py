@@ -109,3 +109,14 @@ def test_preselect_c2a_0_10_56():
     assert "innerHTML" not in js and "alert(" not in js and "confirm(" not in js
     scales = (STATIC / "scales.html").read_text(encoding="utf-8")
     assert "station-modes" in scales and "Handquittung" in scales
+
+
+def test_every_ui_file_is_served_0_10_57():
+    # 0.10.56: preselect.js lag im Ordner ui/, war aber nicht freigegeben → 404, Station unbedienbar.
+    for f in sorted((STATIC / "ui").iterdir()):
+        res = client.get(f"/ui/{f.name}")
+        assert res.status_code == 200, f"/ui/{f.name} wird nicht ausgeliefert"
+    # und jede Datei, die eine Seite per ui/… einbindet, gibt es wirklich
+    for page in STATIC.glob("*.html"):
+        for ref in re.findall(r'(?:src|href)="(?:\.\./)?ui/([^"]+)"', page.read_text(encoding="utf-8")):
+            assert client.get(f"/ui/{ref}").status_code == 200, f"{page.name}: /ui/{ref}"
