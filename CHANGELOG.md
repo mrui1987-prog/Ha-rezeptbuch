@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.10.59 – Produktionsliste an der Station (Modul 10 C2-b)
+- Taste „Produktionsliste“: gemeinsame Liste des Tages für beide Waagen mit Tagesnavigation ◀ Heute ▶, Kasten „Noch offen von früher“, Unterrezept-Aufträge eingerückt, Fertig/Abgebrochen eingeklappt. Tippen öffnet die Übersicht aller Zutaten; dort Starten (bei mehreren Teigen Auswahl), Löschen (mit Bestätigung), „Menge nur für diesen Auftrag“ (✎, nur solange kein Teig gestartet ist; ändert die Grundrezept-Menge, alle Sollmengen rechnet der Server neu) und „Reihenfolge ändern“ (▲▼, gilt für beide Waagen).
+- Taste „Start“: startet den zuletzt an dieser Waage gewählten Auftrag (Vorwahl „In Produktionsliste“ oder Liste); ohne Auswahl öffnet sie die Produktionsliste.
+- Vorwahl: neuer Reiter „Häufig“ (Favoriten der Waage, dann die in 180 Tagen am häufigsten gestarteten Rezepte).
+- Neu (API): `GET /orders/open-before`, `PUT /orders/order`, `GET /orders/{id}/overview`, `PUT /orders/{id}/overrides`, `GET /stations/{n}/frequent-recipes`, `GET|PUT /admin/stations/{n}/favorites` (PIN). Neue Datei `ui/prodlist.js` (in `UI_FILES`).
+
 ## 0.10.57 – Fix: Station nach 0.10.56 nicht bedienbar (preselect.js 404)
 - Der Server lieferte `/ui/preselect.js` nicht aus (fehlte in der Liste `UI_FILES`), dadurch brach die Stationsseite ab. Datei ergänzt. Neuer Test ruft jede Datei in `ui/` und jede von den Seiten eingebundene `ui/…`-Datei tatsächlich ab.
 
