@@ -1,0 +1,85 @@
+"""API-Tests Modul 10 C2-b: Produktionsliste (Reihenfolge, offen von früher, Mengenänderung, Häufig/Favoriten)."""
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from app.db import connect  # noqa: E402
+
+from .test_prod_api import H, auth, client, put, recipe  # noqa: E402,F401
+
+
+def make(client, recipe, date, value=1620, **kw):
+    r = client.post("/api/v1/orders", json={"recipe_id": recipe, "basis_type": "total", "value": value,
+                                            "planned_date": date, **kw})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_set_order_and_list_sorting(client, recipe):
+    a, b, c = (make(client, recipe, "2026-11-20") for _ in range(3))
+    r = client.put("/api/v1/orders/order", json={"date": "2026-11-20", "ids": [c, a]})
+    assert r.status_code == 200 and r.json()["ids"] == [c, a, b]
+    ids = [o["id"] for o in client.get("/api/v1/orders", params={"date": "2026-11-20"}).json()["orders"]]
+    assert ids == [c, a, b]
+    other = make(client, recipe, "2026-11-21")
+    assert client.put("/api/v1/orders/order", json={"date": "2026-11-20", "ids": [other]}).status_code == 400
+    assert client.put("/api/v1/orders/order", json={"date": "2026-11-20", "ids": [a, a]}).status_code == 400
+    assert client.put("/api/v1/orders/order", json={"date": "2026-11-20"}).status_code == 400
+
+
+def test_open_before(client, recipe):
+    old = make(client, recipe, "2026-11-18")
+    make(client, recipe, "2026-11-20")
+    done = make(client, recipe, "2026-11-17")
+    conn = connect(client.db_path)
+    conn.execute("UPDATE production_order SET status = 'cancelled' WHERE id = ?", (done,))
+    conn.close()
+    r = client.get("/api/v1/orders/open-before", params={"date": "2026-11-20"})
+    assert r.status_code == 200
+    assert [o["id"] for o in r.json()["orders"]] == [old]
+
+
+def test_overview_and_overrides(client, recipe):
+    oid = make(client, recipe, "2026-11-20")
+    ov = client.get(f"/api/v1/orders/{oid}/overview").json()
+    assert ov["editable"] is True and len(ov["doughs"]) == 1
+    before = {i["position"]: i["target_g"] for i in ov["doughs"][0]["items"]}
+    r = client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"3": 40}})
+    assert r.status_code == 200, r.text
+    after = {i["position"]: i["target_g"] for i in r.json()["doughs"][0]["items"]}
+    assert after[3] > before[3] and after[1] == before[1]
+    assert [i["overridden"] for i in r.json()["doughs"][0]["items"]] == [False, False, True]
+    r = client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {}})        # zurücksetzen
+    assert {i["position"]: i["target_g"] for i in r.json()["doughs"][0]["items"]} == before
+    assert client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"9": 5}}).status_code == 400
+    assert client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"1": "x"}}).status_code == 400
+    assert client.put("/api/v1/orders/9999/overrides", json={"overrides": {}}).status_code == 404
+
+
+def test_overrides_only_while_open(client, recipe):
+    oid = make(client, recipe, "2026-11-20")
+    put(client, 700)
+    assert client.post(f"/api/v1/orders/{oid}/start", json={"station": 1}).status_code == 201
+    r = client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"3": 40}})
+    assert r.status_code == 409 and r.json()["code"] == "order_started"
+
+
+def test_frequent_and_favorites(client, auth, recipe):
+    assert client.get("/api/v1/stations/1/frequent-recipes").json()["recipes"] == []
+    oid = make(client, recipe, "2026-11-20")
+    put(client, 700)
+    client.post(f"/api/v1/orders/{oid}/start", json={"station": 1})
+    r = client.get("/api/v1/stations/1/frequent-recipes").json()["recipes"]
+    assert [x["id"] for x in r] == [recipe] and r[0]["favorite"] is False
+    assert client.get("/api/v1/stations/2/frequent-recipes").status_code == 409     # Waage 2 nicht eingerichtet
+    # Favoriten nur mit PIN
+    assert client.put("/api/v1/admin/stations/1/favorites", json={"recipe_ids": [recipe]}).status_code == 401
+    r = client.put("/api/v1/admin/stations/1/favorites", headers=auth, json={"recipe_ids": [recipe]})
+    assert r.status_code == 200 and r.json()["recipe_ids"] == [recipe]
+    assert client.get("/api/v1/stations/1/frequent-recipes").json()["recipes"][0]["favorite"] is True
+    assert client.put("/api/v1/admin/stations/1/favorites", headers=auth,
+                      json={"recipe_ids": [recipe, recipe]}).status_code == 400
+    assert client.put("/api/v1/admin/stations/1/favorites", headers=auth,
+                      json={"recipe_ids": [9999]}).status_code == 400

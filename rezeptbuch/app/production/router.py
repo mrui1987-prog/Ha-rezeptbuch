@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, Request, Response
 
 from ..auth.dependencies import require_admin
 from ..deps import get_db
-from . import batches, modes, orders
+from . import batches, modes, orders, prodlist
 from .runner import ProductionRunner
 from .settings import describe_settings, save_settings
 
@@ -50,6 +50,50 @@ def create_order(request: Request, payload: dict = Body(...), db: sqlite3.Connec
     data = orders.create_order(db, payload)
     get_runner(request).broadcast({"type": "orders"})
     return data
+
+
+@router.get("/orders/open-before")
+def orders_open_before(date: str | None = None, db: sqlite3.Connection = Depends(get_db)):
+    """Noch offene Aufträge früherer Tage (Produktionsliste, K10-11)."""
+    return prodlist.open_before(db, date)
+
+
+@router.put("/orders/order")
+def orders_set_order(request: Request, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
+    """Reihenfolge eines Tages setzen (K10-12), gilt für beide Waagen."""
+    data = prodlist.set_order(db, payload)
+    get_runner(request).broadcast({"type": "orders"})
+    return data
+
+
+@router.get("/orders/{order_id}/overview")
+def order_overview(order_id: int, db: sqlite3.Connection = Depends(get_db)):
+    return prodlist.overview(db, order_id)
+
+
+@router.put("/orders/{order_id}/overrides")
+def order_overrides(order_id: int, request: Request, payload: dict = Body(...),
+                    db: sqlite3.Connection = Depends(get_db)):
+    """„Menge nur für diesen Auftrag“ (K10-14), nur solange der Auftrag offen ist."""
+    data = prodlist.set_overrides(db, order_id, payload)
+    get_runner(request).broadcast({"type": "orders"})
+    return data
+
+
+@router.get("/stations/{station}/frequent-recipes")
+def recipes_frequent(station: int, days: int = 180, db: sqlite3.Connection = Depends(get_db)):
+    """„Häufig“: Favoriten der Waage, dann die oft gestarteten Rezepte (K10-18)."""
+    return prodlist.frequent(db, station, days)
+
+
+@router.get("/admin/stations/{station}/favorites", dependencies=[Depends(require_admin)])
+def read_favorites(station: int, db: sqlite3.Connection = Depends(get_db)):
+    return {"station": station, "recipe_ids": prodlist.get_favorites(db, station)}
+
+
+@router.put("/admin/stations/{station}/favorites", dependencies=[Depends(require_admin)])
+def write_favorites(station: int, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
+    return {"station": station, "recipe_ids": prodlist.set_favorites(db, station, payload)}
 
 
 @router.get("/orders/{order_id}")
