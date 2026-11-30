@@ -3,7 +3,8 @@
 * ``open_before``: offene/pausierte Aufträge früherer Tage („Noch offen von früher“).
 * ``set_order``: Reihenfolge eines Tages (``list_position``), gilt für beide Waagen.
 * ``overview``: Rechenübersicht eines Auftrags je Teig (nur gelesen, Rechenweg aus Modul 06).
-* ``set_overrides``: „Menge nur für diesen Auftrag“ – Grundrezept-Menge je Hauptzeile, nur solange ``open``.
+* ``set_overrides``: „Menge nur für diesen Auftrag“ – feste Sollmenge je Hauptzeile und Teig, nur solange ``open``
+  (Michael 30.11.2026, 11:5x: die übrigen Zutaten bleiben, der Teig wird etwas größer; Hinweis in den Chargen).
 * ``frequent`` / Favoriten: Rezepte, die an einer Waage oft gestartet werden.
 
 Die Oberfläche rechnet nichts; alle Zahlen kommen von hier.
@@ -63,15 +64,21 @@ def overview(conn: sqlite3.Connection, order_id: int) -> dict:
         result = _dough_result(conn, row, recipe, overrides, index if row["dough_count"] > 1 else None)
         items = [{"position": i["position"], "step_name": i["step_name"], "kind": i["kind"],
                   "name": (i["raw_material"] or {}).get("name") or (i["sub_recipe"] or {}).get("name"),
-                  "base_g": i["base_g"], "target_g": i["target_g"], "overridden": i["overridden"]}
+                  "base_g": i["base_g"], "target_g": i["target_g"], "overridden": i["overridden"],
+                  "planned_g": i.get("planned_g"), "editable": i["kind"] != "hand"}
                  for i in result["items"]]
-        doughs.append({"dough_index": index, "items": items, "summary": result.get("summary")})
+        doughs.append({"dough_index": index, "items": items, "sum_g": sum(i["target_g"] for i in items),
+                       "planned_sum_g": sum(i["planned_g"] if i["planned_g"] is not None else i["target_g"]
+                                            for i in items),
+                       "summary": result.get("summary")})
     return {"order_id": order_id, "status": row["status"], "editable": row["status"] == "open",
             "overrides": {str(k): v for k, v in overrides.items()}, "doughs": doughs}
 
 
 def set_overrides(conn: sqlite3.Connection, order_id: int, payload) -> dict:
-    """Ersetzt die Mengenänderungen: ``{"overrides": {"<Position>": <g Grundrezept>}}`` (leer = zurücksetzen)."""
+    """Ersetzt die Mengenänderungen: ``{"overrides": {"<Position>": <g Soll im Teig>}}`` (leer = zurücksetzen).
+
+    Die Menge gilt je Teig; Handzutaten ohne Menge lassen sich nicht ändern, mindestens 1 g."""
     row = conn.execute("SELECT status, dough_count FROM production_order WHERE id = ?", (order_id,)).fetchone()
     if row is None:
         raise NotFoundError("Auftrag nicht gefunden.", code="not_found")

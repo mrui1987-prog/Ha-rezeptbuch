@@ -123,6 +123,26 @@ def _item_dict(item) -> dict:
     }
 
 
+def changed_amounts(conn: sqlite3.Connection, order_id: int, dough_index: int | None) -> dict[int, dict]:
+    """Zeilen mit „Menge nur für diesen Auftrag“: Position → {target_g, planned_g} (geplant = ohne Änderung).
+
+    Hinweis in der Chargenübersicht (Michael 30.11.2026, 11:5x). Leer, wenn der Auftrag nichts geändert hat."""
+    fixed = {r["item_position"]: r["amount_g"] for r in conn.execute(
+        "SELECT item_position, amount_g FROM order_item_override WHERE order_id = ?", (order_id,))}
+    if not fixed:
+        return {}
+    from ..calculation.service import _dough_result, load_recipe
+    order = conn.execute("SELECT * FROM production_order WHERE id = ?", (order_id,)).fetchone()
+    recipe = load_recipe(conn, order["recipe_id"], version_id=order["recipe_version_id"])
+    index = dough_index if order["dough_count"] > 1 else None
+    try:
+        plain = _dough_result(conn, order, recipe, {}, index)
+    except Exception:  # noqa: BLE001 – Hinweis ist nur Anzeige
+        return {p: {"target_g": g, "planned_g": None} for p, g in fixed.items()}
+    planned = {i["position"]: i["target_g"] for i in plain["items"]}
+    return {p: {"target_g": g, "planned_g": planned.get(p)} for p, g in fixed.items()}
+
+
 def get_batch(conn: sqlite3.Connection, batch_id: int, runner: ProductionRunner | None = None) -> dict:
     row = _batch_row(conn, batch_id)
     version = conn.execute(
@@ -130,6 +150,10 @@ def get_batch(conn: sqlite3.Connection, batch_id: int, runner: ProductionRunner 
         "FROM recipe_version v JOIN recipe r ON r.id = v.recipe_id WHERE v.id = ?",
         (row["recipe_version_id"],)).fetchone()
     items = [_item_dict(i) for i in _item_rows(conn, batch_id)]
+    changed = changed_amounts(conn, row["order_id"], row["dough_index"])
+    for item in items:
+        c = changed.get(item["position"])
+        item["changed"] = None if c is None else {"planned_g": c["planned_g"]}
     knead = None
     if version and (version["knead_slow_min"] is not None or version["knead_fast_min"] is not None):
         knead = f"{version['knead_slow_min'] or 0}+{version['knead_fast_min'] or 0}"
@@ -147,6 +171,8 @@ def get_batch(conn: sqlite3.Connection, batch_id: int, runner: ProductionRunner 
         "container_g": row["container_g"],
         "current_position": row["current_position"],
         "items": items,
+        "changed": [{"position": p, "name": next((i["name"] for i in items if i["position"] == p), None), **c}
+                    for p, c in sorted(changed.items())],
         "progress": {"done": sum(1 for i in items if i["done"]), "total": len(items)},
         "mode": modes.station_mode(conn, row["owner_station_id"]),      # Betriebsart der Besitzer-Station (M09-15)
     }

@@ -42,20 +42,45 @@ def test_open_before(client, recipe):
 
 
 def test_overview_and_overrides(client, recipe):
+    """Feste Sollmenge (Michael 30.11.2026, 11:5x): die Zeile steht genau so im Teig, die übrigen bleiben."""
     oid = make(client, recipe, "2026-11-20")
     ov = client.get(f"/api/v1/orders/{oid}/overview").json()
     assert ov["editable"] is True and len(ov["doughs"]) == 1
     before = {i["position"]: i["target_g"] for i in ov["doughs"][0]["items"]}
     r = client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"3": 40}})
     assert r.status_code == 200, r.text
-    after = {i["position"]: i["target_g"] for i in r.json()["doughs"][0]["items"]}
-    assert after[3] > before[3] and after[1] < before[1]      # Gesamtmenge bleibt, die übrigen Zeilen rücken mit
-    assert [i["overridden"] for i in r.json()["doughs"][0]["items"]] == [False, False, True]
+    dough = r.json()["doughs"][0]
+    after = {i["position"]: i["target_g"] for i in dough["items"]}
+    assert after == {1: before[1], 2: before[2], 3: 40}
+    assert [i["overridden"] for i in dough["items"]] == [False, False, True]
+    assert dough["items"][2]["planned_g"] == before[3]
+    assert dough["sum_g"] == dough["planned_sum_g"] + 40 - before[3]
+    assert client.get(f"/api/v1/orders/{oid}").json()["changed_count"] == 1
     r = client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {}})        # zurücksetzen
     assert {i["position"]: i["target_g"] for i in r.json()["doughs"][0]["items"]} == before
     assert client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"9": 5}}).status_code == 400
     assert client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"1": "x"}}).status_code == 400
+    assert client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"1": 0}}).status_code == 400
     assert client.put("/api/v1/orders/9999/overrides", json={"overrides": {}}).status_code == 404
+
+
+def test_changed_amount_hint_in_batch(client, recipe):
+    oid = make(client, recipe, "2026-11-20")
+    assert client.put(f"/api/v1/orders/{oid}/overrides", json={"overrides": {"3": 40}}).status_code == 200
+    put(client, 700)
+    r = client.post(f"/api/v1/orders/{oid}/start", json={"station": 1})
+    assert r.status_code == 201, r.text
+    batch = client.get(f"/api/v1/batches/{r.json()['id']}").json()
+    salt = next(i for i in batch["items"] if i["position"] == 3)
+    assert salt["target_g"] == 40 and salt["changed"] == {"planned_g": 20}
+    assert next(i for i in batch["items"] if i["position"] == 1)["changed"] is None
+    assert batch["changed"] == [{"position": 3, "name": salt["name"], "target_g": 40, "planned_g": 20}]
+
+
+def test_create_order_with_overrides_refused(client, recipe):
+    r = client.post("/api/v1/orders", json={"recipe_id": recipe, "basis_type": "total", "value": 1620,
+                                            "overrides": [{"position": 3, "amount_g": 40}]})
+    assert r.status_code == 400 and r.json()["code"] == "overrides_not_allowed"
 
 
 def test_overrides_only_while_open(client, recipe):

@@ -381,3 +381,22 @@ def test_too_deep_is_refused():
         r = recipe([sub_line(1, r, 100)], rid=201 + level, name=f"Ebene {level}")
     with pytest.raises(ValidationError, match="10 Ebenen"):
         calculate(r, Basis("total", 100))
+
+
+def test_fixed_target_keeps_other_lines():
+    """Auftrag: feste Sollmenge einer Zeile, Faktor und übrige Zeilen bleiben (Michael 30.11.2026, 11:5x)."""
+    plain = calculate(BROETCHEN, Basis("total", 16750))
+    fixed = calculate(BROETCHEN, Basis("total", 16750), fixed={4: 333})
+    a = [i["target_g"] for i in plain["items"]]
+    b = [i["target_g"] for i in fixed["items"]]
+    assert b[3] == 333 and b[:3] == a[:3] and b[4:] == a[4:]
+    assert fixed["items"][3]["overridden"] is True and fixed["items"][3]["planned_g"] == a[3]
+    assert "planned_g" not in fixed["items"][0]
+    assert fixed["totals"]["rounded_sum_g"] == plain["totals"]["rounded_sum_g"] + 333 - a[3]
+
+
+def test_fixed_target_checks():
+    with pytest.raises(ValidationError):
+        calculate(BROETCHEN, Basis("total", 1000), fixed={9: 10})
+    with pytest.raises(ValidationError):
+        calculate(BROETCHEN, Basis("total", 1000), fixed={4: 0})

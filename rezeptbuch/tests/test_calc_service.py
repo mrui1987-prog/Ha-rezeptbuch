@@ -271,7 +271,8 @@ def test_build_batch_items_from_fixed_version(conn, brot, rm):
     order = add_order(conn, rid, version_id=version, basis_type="flour_total", basis_value=4250, status="in_progress")
     conn.execute("INSERT INTO order_item_override (order_id, item_position, amount_g) VALUES (?, 4, 300)", (order,))
     rows = build_batch_items(conn, order, version)
-    assert [r["target_g"] for r in rows] == [1500, 3500, 2250, 150, 50]
+    # Mengenänderung im Auftrag = feste Sollmenge (Michael 30.11.2026, 11:5x): Salz genau 300 g, Rest unverändert
+    assert [r["target_g"] for r in rows] == [1500, 3500, 2250, 300, 50]
     assert rows[0]["item_type"] == "sub_recipe" and rows[0]["sub_recipe_id"] == brot["vorteig"]["id"]
     assert rows[0]["tolerance_g"] == 0 and rows[0]["rest_target_g"] == 1500
     assert rows[1]["tolerance_g"] == 70                       # 2 % von 3 500 g

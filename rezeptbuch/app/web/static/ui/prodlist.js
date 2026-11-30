@@ -52,6 +52,7 @@
       if (o.fixed_station) bits.push("fest an Waage " + o.fixed_station);
       if ((o.articles || []).length) bits.push("aus Planer" + (o.articles.some((a) => a.carryover) ? " (Übertrag)" : ""));
       if (o.planned_date !== day && o.planned_date) bits.push(fmtDay(o.planned_date));
+      if (o.changed_count) bits.push("✎ Menge geändert");
       info.appendChild(el("div", bits.filter(Boolean).join(" · "), "pl-sub"));
       c.appendChild(info);
       if (sorting && list && !CLOSED(o)) {
@@ -147,10 +148,14 @@
       sel = null; await ctx.refresh(); draw();
     }
     async function editAmount(o, ov, item) {
-      const v = await RB.numpad({ title: "Menge nur für diesen Auftrag", text: item.name + " – Grundrezept-Menge in g (bisher " + fmtG(item.base_g) + "). Die Sollmengen rechnet der Server neu.", value: item.base_g, max: 7 });
+      const planned = item.planned_g !== null && item.planned_g !== undefined ? item.planned_g : item.target_g;
+      const v = await RB.numpad({ title: "Menge nur für diesen Auftrag", unit: "g", value: item.target_g, max: 7,
+        text: item.name + ": Soll im Teig in g (geplant " + fmtG(planned) + ")." +
+          (ov.doughs.length > 1 ? " Gilt für jeden Teig." : "") + " Die übrigen Zutaten bleiben, der Teig wird entsprechend größer oder kleiner." });
       if (v === null || v === "") return;
       const map = Object.assign({}, ov.overrides);
-      map[String(item.position)] = Number(v);
+      if (Number(v) === planned) delete map[String(item.position)];
+      else map[String(item.position)] = Number(v);
       await saveOverrides(o, map);
     }
     async function saveOverrides(o, map) {
@@ -183,23 +188,24 @@
         if (ov.doughs.length > 1) main.appendChild(el("h3", "Teig " + d.dough_index + " von " + ov.doughs.length));
         const t = el("table", null, "list ov");
         const hr = el("tr");
-        [["Zutat"], ["Soll", "r"], ["Grundrezept", "r"], [""]].forEach((h) => hr.appendChild(el("th", h[0], h[1] || "")));
+        [["Zutat"], ["Soll", "r"], ["geplant", "r"], [""]].forEach((h) => hr.appendChild(el("th", h[0], h[1] || "")));
         t.appendChild(el("thead")).appendChild(hr);
         const body = el("tbody");
         d.items.forEach((i) => {
           const tr = el("tr");
           tr.appendChild(el("td", (i.kind === "sub_recipe" ? "+ " : "") + (i.name || "?") + (i.overridden ? " ✎" : "")));
           tr.appendChild(el("td", fmtG(i.target_g), "r"));
-          tr.appendChild(el("td", fmtG(i.base_g), "r"));
+          tr.appendChild(el("td", i.overridden && i.planned_g !== null ? fmtG(i.planned_g) : "", "r"));
           const cell = el("td");
-          if (ov.editable && d.dough_index === 1) cell.appendChild(button("✎", "keep", () => editAmount(o, ov, i)));
+          if (ov.editable && i.editable && d.dough_index === 1) cell.appendChild(button("✎", "keep", () => editAmount(o, ov, i)));
           tr.appendChild(cell);
           body.appendChild(tr);
         });
         t.appendChild(body);
         main.appendChild(t);
+        if (d.sum_g !== d.planned_sum_g) main.appendChild(el("div", "Teig " + fmtG(d.sum_g) + " statt " + fmtG(d.planned_sum_g) + " (Menge nur für diesen Auftrag geändert)", "pl-sub"));
       });
-      if (ov.editable) main.appendChild(el("div", "✎ ändert die Grundrezept-Menge nur für diesen Auftrag; alle Sollmengen werden vom Server neu berechnet.", "pl-sub"));
+      if (ov.editable) main.appendChild(el("div", "✎ setzt die Sollmenge im Teig nur für diesen Auftrag" + (ov.doughs.length > 1 ? " (je Teig)" : "") + "; die übrigen Zutaten bleiben unverändert.", "pl-sub"));
       const foot = el("div", null, "pre-foot");
       foot.appendChild(button("Zurück", "", () => { sel = null; draw(); }));
       if (ov.editable && Object.keys(ov.overrides).length) foot.appendChild(button("Änderungen zurücksetzen", "", () => saveOverrides(o, {})));

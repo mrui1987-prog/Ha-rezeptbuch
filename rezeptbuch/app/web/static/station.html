@@ -165,6 +165,7 @@
   .pre-demand.bad { background: #fde8e8; color: #8a1c1c; } .pre-demand .warn { font-size: 2.2vh; font-weight: 600; color: #6b5200; }
   .pre-doughs .cnt { font-size: 3.4vh; font-weight: 700; min-width: 4vw; text-align: center; } .pre-doughs .lbl { font-size: 2.4vh; }
   /* Produktionsliste (C2-b) */
+  .warn-note { font-size: 1.8vh; color: #b45309; font-weight: 600; }
   .pl-head { display: flex; gap: 1vw; align-items: center; margin: 1vh 0; flex-wrap: wrap; }
   .pl-head .grow { flex: 1; } .pl-day { font-size: 2.6vh; font-weight: 600; }
   .pl-card { display: flex; gap: .8vw; align-items: stretch; margin: .8vh 0; }
@@ -991,7 +992,10 @@
     rows.forEach((r) => {
       const tr = el("tr");
       tr.appendChild(el("td", r.d.batch.batch_no));
-      tr.appendChild(el("td", r.o.recipe.number + " " + r.o.recipe.name));
+      const rcell = el("td", r.o.recipe.number + " " + r.o.recipe.name);
+      // Hinweis „Menge nur für diesen Auftrag“ (Michael 30.11.2026, 11:5x)
+      if (r.o.changed_count) rcell.appendChild(el("div", "✎ Menge geändert (nur dieser Auftrag)", "warn-note"));
+      tr.appendChild(rcell);
       tr.appendChild(el("td", r.d.dough_index + " von " + r.o.doughs.length));
       tr.appendChild(el("td", RB.kg(r.d.target_g), "r"));
       tr.appendChild(el("td", STATUS_TEXT[r.d.batch.status] || r.d.batch.status));
@@ -1039,7 +1043,9 @@
     t.appendChild(hr);
     (b.items || []).forEach((i) => {
       const tr = el("tr");
-      tr.appendChild(el("td", i.name));
+      const ncell = el("td", i.name);
+      if (i.changed) ncell.appendChild(el("div", "✎ nur dieser Auftrag" + (i.changed.planned_g !== null ? " – geplant " + RB.grams(i.changed.planned_g) : ""), "warn-note"));
+      tr.appendChild(ncell);
       tr.appendChild(el("td", RB.grams(i.target_g), "r"));
       tr.appendChild(el("td", i.actual_g === null ? "–" : RB.grams(i.actual_g), "r"));
       const diff = i.actual_g === null || i.target_g === null ? null : i.actual_g - i.target_g;

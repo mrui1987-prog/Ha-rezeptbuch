@@ -326,7 +326,10 @@ def _single_basis(row) -> Basis:
 
 
 def _dough_result(conn: sqlite3.Connection, row, recipe: engine.Recipe, overrides: dict, dough_index: int | None):
-    """Rechnung eines Teigs: bei mehreren Teigen mit dessen Sollgröße (order_dough), sonst mit der Bezugsart."""
+    """Rechnung eines Teigs: bei mehreren Teigen mit dessen Sollgröße (order_dough), sonst mit der Bezugsart.
+
+    ``overrides`` (Tabelle ``order_item_override``) sind feste Sollmengen je Teig (Michael 30.11.2026, 11:5x):
+    die Zeile steht genau so im Teig, die übrigen Zeilen bleiben unverändert."""
     count = row["dough_count"]
     if count > 1:
         if dough_index is None:
@@ -343,7 +346,7 @@ def _dough_result(conn: sqlite3.Connection, row, recipe: engine.Recipe, override
             raise ValidationError(f"Teig {dough_index} gibt es im Auftrag nicht.", field="dough_index",
                                   code="dough_index_invalid")
         basis = _single_basis(row)
-    return engine.calculate(recipe, basis, overrides=overrides or None, piece_hints=False)
+    return engine.calculate(recipe, basis, fixed=overrides or None, piece_hints=False)
 
 
 def _order_row(conn: sqlite3.Connection, order_id: int):

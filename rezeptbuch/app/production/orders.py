@@ -53,6 +53,11 @@ def prepare_order(conn: sqlite3.Connection, payload) -> dict:
                               code="version_not_allowed")
     calc_payload = {k: v for k, v in payload.items() if k not in ORDER_ONLY}
     req = validate_request(calc_payload)
+    if req.overrides:
+        # Im Auftrag gilt eine geänderte Menge als feste Sollmenge (Michael 30.11.2026, 11:5x), in der Rechnung
+        # (Modul 06) als Grundrezept-Menge – deshalb erst nach dem Anlegen über die Produktionsliste ändern
+        raise ValidationError("Mengen nur für diesen Auftrag bitte nach dem Anlegen in der Produktionsliste ändern.",
+                              field="overrides", code="overrides_not_allowed")
     recipe = _recipe_row(conn, req.recipe_id)
     if recipe["archived"]:
         raise ConflictError("Das Rezept ist archiviert.", field="recipe_id", code="recipe_archived")
@@ -260,6 +265,8 @@ def _order_dict(conn: sqlite3.Connection, row: sqlite3.Row, batches: dict[int, d
         "created_at": row["created_at"],
         "finished_at": row["finished_at"],
         "articles": articles or [],
+        "changed_count": conn.execute("SELECT COUNT(*) FROM order_item_override WHERE order_id = ?",
+                                      (row["id"],)).fetchone()[0],
     }
 
 

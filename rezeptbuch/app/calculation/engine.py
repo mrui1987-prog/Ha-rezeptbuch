@@ -270,6 +270,24 @@ def apply_overrides(recipe: Recipe, overrides: dict[int, int] | None) -> tuple[R
     return replace(recipe, lines=tuple(lines)), set(overrides)
 
 
+def check_fixed(recipe: Recipe, fixed: dict[int, int] | None) -> None:
+    """Feste Sollmengen: nur Zeilen des Hauptrezepts mit Menge, je mindestens 1 g."""
+    if not fixed:
+        return
+    lines = {line.position: line for line in recipe.lines}
+    for position, amount in fixed.items():
+        line = lines.get(position)
+        if line is None:
+            raise ValidationError(f"Zeile {position} gibt es im Rezept nicht.", field="overrides",
+                                  code="override_position")
+        if line.amount_g == 0:
+            raise ValidationError(f"Zeile {position} ist eine Handzutat ohne Menge.", field="overrides",
+                                  code="override_hand")
+        if amount < 1 or amount > MAX_DOUGH_G:
+            raise ValidationError("Bitte eine Menge von mindestens 1 g angeben.", field="overrides",
+                                  code="override_amount")
+
+
 # ---------------------------------------------------------------------------
 # Faktor je Bezugsgröße (Abschnitt 4.2)
 # ---------------------------------------------------------------------------
@@ -376,7 +394,7 @@ def _fmt_g(value: Fraction) -> str:
 
 
 def _lines(recipe: Recipe, f: Fraction, scale: Fraction, ctx: _Context, top_position: int | None,
-           path: str, overridden: set[int]) -> list[dict]:
+           path: str, overridden: set[int], fixed: dict[int, int] | None = None) -> list[dict]:
     items = []
     for line in recipe.lines:
         position = top_position if top_position is not None else line.position
@@ -385,13 +403,22 @@ def _lines(recipe: Recipe, f: Fraction, scale: Fraction, ctx: _Context, top_posi
         exact = line.amount_g * f
         target = round_up_g(exact)
         effective = line.amount_g * scale          # Anteil am Grundrezept des Hauptteigs (R06-15, R06-16)
+        fix = fixed.get(line.position) if fixed and top_position is None else None
+        planned = None
+        if fix is not None:
+            # Feste Sollmenge nur für diesen Auftrag (Michael 30.11.2026, 11:5x): steht genau so im Teig,
+            # die übrigen Zeilen bleiben, der Teig wird um die Differenz größer oder kleiner
+            planned = target
+            exact = Fraction(fix)
+            target = fix
+            effective = Fraction(fix) / f if f else Fraction(0)
         item = {
             "position": line.position,
             "step_no": line.step_no,
             "step_name": line.step_name,
             "recipe_item_id": line.item_id,
             "base_g": line.amount_g,
-            "overridden": top_position is None and line.position in overridden,
+            "overridden": top_position is None and (line.position in overridden or fix is not None),
             "exact_g": decimal_text(exact),
             "target_g": target,
             "share_tenths": tenths(effective / ctx.main_total * 100),
@@ -403,6 +430,8 @@ def _lines(recipe: Recipe, f: Fraction, scale: Fraction, ctx: _Context, top_posi
             "units": None,
             "sub": None,
         }
+        if planned is not None:
+            item["planned_g"] = planned
         if line.needs_review:
             ctx.warn("needs_review", f"Zeile mit „*“ prüfen: {label}", position, key=(path, line.position))
         if exact > 0 and (target - exact) * 100 > exact * ROUNDING_WARN_PERCENT:
@@ -516,13 +545,13 @@ def _summary(ctx: _Context) -> tuple[list[dict], list[dict]]:
 
 
 def calculate(recipe: Recipe, basis: Basis, *, overrides: dict[int, int] | None = None,
-              piece_hints: bool = True) -> dict:
+              piece_hints: bool = True, fixed: dict[int, int] | None = None) -> dict:
     """Arbeitsrezept für eine Bezugsgröße (je Teig).
 
     ``piece_hints``: Hinweis „ergibt n Stück“ je Stückgewicht anzeigen (R06-18; nicht bei
     Stückzahlen und Chargengröße „Stück“, dort ist die Anzahl schon bekannt).
     """
-    return _calculate(recipe, basis, overrides=overrides, piece_hints=piece_hints)[0]
+    return _calculate(recipe, basis, overrides=overrides, piece_hints=piece_hints, fixed=fixed)[0]
 
 
 def _piece_hints(recipe: Recipe, exact_total: Fraction) -> list[dict]:
@@ -532,10 +561,15 @@ def _piece_hints(recipe: Recipe, exact_total: Fraction) -> list[dict]:
 
 
 def _calculate(recipe: Recipe, basis: Basis, *, overrides: dict[int, int] | None = None,
-               piece_hints: bool = True) -> tuple[dict, _Context, Fraction]:
-    """Wie ``calculate``, liefert zusätzlich den Rechenstand (Zusammenfassung) und das exakte Teiggewicht."""
+               piece_hints: bool = True, fixed: dict[int, int] | None = None) -> tuple[dict, _Context, Fraction]:
+    """Wie ``calculate``, liefert zusätzlich den Rechenstand (Zusammenfassung) und das exakte Teiggewicht.
+
+    ``fixed``: feste Sollmenge je Zeile des Hauptrezepts in g (Aufträge, „Menge nur für diesen Auftrag“).
+    Anders als ``overrides`` (Grundrezept-Menge, Abschnitt 4.1) ändert sie den Faktor nicht.
+    """
     check_tree(recipe)
     recipe, overridden = apply_overrides(recipe, overrides)
+    check_fixed(recipe, fixed)
     f = factor_for(recipe, basis)
     total = total_g(recipe)
     flour = flour_g(recipe)
@@ -544,7 +578,7 @@ def _calculate(recipe: Recipe, basis: Basis, *, overrides: dict[int, int] | None
         raise ValidationError("Menge zu groß (höchstens 1 000 kg je Teig).", field="value", code="value_too_large")
 
     ctx = _Context(main_total=total, main_flour=flour)
-    items = _lines(recipe, f, Fraction(1), ctx, None, "", overridden)
+    items = _lines(recipe, f, Fraction(1), ctx, None, "", overridden, fixed)
 
     # H06-6: Leitrohstoff „gesamt“ – Summe nach dem Aufrunden über der Eingabe
     if basis.type == "raw_material" and basis.item_position is None:
