@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.10.67 – Vorwahl: Filter zum Ausklappen, Suche nach Name statt Nummer
+- Wunsch Michael 01.12.2026, 21:45: Die Gruppen standen alle als Reihen von Tasten oben – unübersichtlich. Jetzt eine Taste „Filter: Häufig ▾“, die die Gruppen erst beim Antippen aufklappt; nach der Wahl klappt sie wieder zu.
+- Rezeptnummern sind bei Bäckern unbeliebt: Die Kacheln zeigen nur noch den Namen (größer), „Alle“ und Gruppen sind nach Namen sortiert, das Suchfeld „Rezept suchen …“ sucht im Namen. Wer doch Ziffern tippt, findet weiter auch die Nummer. Die Umschaltung „Nummer/Name“ und die Zifferntastatur entfallen; in den Überschriften der Vorwahl steht nur noch der Name.
+- Nur Oberfläche, keine API- oder Datenbankänderung.
+
 ## 0.10.66 – Fixes: Planer-Leiste rutscht nicht mit; Station schaltet nur zwischen Normal und Kompakt
 - Meldung Michael 01.12.2026, 20:34: Die Taste „Ansicht“ schaltete nur zwischen Normal und Kompakt. Ursache: In der Kompaktansicht ist die untere Leiste verdeckt, deren eigene Taste „✕ Normale Ansicht“ sprang immer zurück auf Normal. Sie heißt jetzt „Ansicht: Kompakt ▸“ und schaltet reihum weiter (Fokus hell → Fokus dunkel → Kompakt plus → Normal).
 - Meldung Michael 01.12.2026, 20:32 (iPad, HA-App): Beim Scrollen blieb die untere Leiste mitten auf der Seite stehen. Ursache: In der HA-App wächst die Seite mit ihrem Inhalt, eine fest an den Bildschirmrand geheftete Leiste bleibt dann an der alten Stelle. Jetzt ist die Planer-Seite genau bildschirmhoch, der Inhalt scrollt in einem eigenen Bereich, die Leisten „Plan speichern“ und „Aufträge anlegen“ stehen fest unten.

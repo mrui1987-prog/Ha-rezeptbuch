@@ -187,3 +187,12 @@ def test_compact_exit_cycles_views_0_10_66():
     html = (STATIC / "station.html").read_text(encoding="utf-8")
     i = html.index('$("c-exit").addEventListener')
     assert "views.next()" in html[i:i + 200]
+
+
+def test_preselect_filter_and_name_search_0_10_67():
+    """Vorwahl: Gruppen als Filter zum Ausklappen, Kacheln und Suche nach Name (Michael 01.12.2026, 21:45)."""
+    js = (STATIC / "ui" / "preselect.js").read_text(encoding="utf-8")
+    assert "filterOpen" in js and '"Filter: "' in js and "Rezept suchen" in js
+    assert "Nummer eingeben" not in js and "byName" not in js
+    assert 'el("span", r.number' not in js and "rec.number + " not in js
+    assert 'localeCompare' in js

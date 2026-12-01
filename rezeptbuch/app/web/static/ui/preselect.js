@@ -29,7 +29,7 @@
   function create(ctx) {
     let main = null;
     let screen = "pick";                                   // pick | amount | overview
-    const P = { recipes: null, groups: null, freq: null, group: "freq", search: "", byName: false, page: 0, plannerOn: false };
+    const P = { recipes: null, groups: null, freq: null, group: "freq", search: "", filterOpen: false, page: 0, plannerOn: false };
     let rec = null, opt = null, f = freshInput(), saved = null;
     let calc = null, calcError = "", calcSeq = 0, calcTimer = null, asking = false;
     let stockMap = {};
@@ -170,9 +170,11 @@
         if (P.group === "freq") { if (!(P.freq || []).some((x) => x.id === r.id)) return false; }
         else if (P.group !== "all" && r.group_id !== P.group) return false;
         if (!q) return true;
-        return P.byName ? String(r.name).toLowerCase().includes(q) : String(r.number).startsWith(q);
+        // Suche nach Name; reine Ziffern finden still auch die Nummer (Bäcker nehmen den Namen, Michael 01.12.2026, 21:45)
+        return String(r.name).toLowerCase().includes(q) || (/^\d+$/.test(q) && String(r.number).startsWith(q));
       });
       if (P.group === "freq") out.sort((a, b) => rank(a) - rank(b));     // Favoriten zuerst, dann nach Häufigkeit
+      else out.sort((a, b) => String(a.name).localeCompare(String(b.name), "de"));
       return out;
     }
     function drawPick() {
@@ -183,30 +185,27 @@
       if (P.plannerOn) head.appendChild(button("Planer", "", () => { location.href = RB.BASE + "planer"; }));
       main.appendChild(head);
       if (!P.recipes) { main.appendChild(el("div", "Rezepte werden geladen …", "big-msg")); return; }
-      const tabs = el("div", null, "pre-tabs");
-      const mkTab = (label, id) => {
-        const b = button(label, P.group === id ? "primary" : "", () => { P.group = id; P.page = 0; drawPick(); });
-        tabs.appendChild(b);
-      };
-      if ((P.freq || []).length) mkTab("Häufig", "freq");
-      mkTab("Alle", "all");
-      (P.groups || []).filter((x) => x.recipe_count > 0).forEach((x) => mkTab(x.name, x.id));
-      main.appendChild(tabs);
+      // Filter zum Ausklappen statt aller Gruppen nebeneinander (Michael 01.12.2026, 21:45)
+      const groups = [];
+      if ((P.freq || []).length) groups.push(["Häufig", "freq"]);
+      groups.push(["Alle", "all"]);
+      (P.groups || []).filter((x) => x.recipe_count > 0).forEach((x) => groups.push([x.name, x.id]));
+      const cur = groups.find((g) => g[1] === P.group) || groups[0];
       const search = el("div", null, "pre-search");
-      search.appendChild(button(P.byName ? "Name" : "Nummer", "", () => { P.byName = !P.byName; P.search = ""; P.page = 0; drawPick(); }));
-      if (P.byName) {
-        const inp = el("input"); inp.type = "text"; inp.value = P.search; inp.placeholder = "Name enthält …";
-        inp.addEventListener("input", () => { P.search = inp.value; P.page = 0; drawTiles(); });
-        search.appendChild(inp);
-      } else {
-        const show = button(P.search ? "Nummer: " + P.search : "Nummer eingeben …", "wide", async (b) => {
-          const v = await RB.numpad({ title: "Rezeptnummer", value: P.search, max: 6 });
-          if (v !== null) { P.search = v; P.page = 0; drawPick(); }
-        });
-        search.appendChild(show);
-        if (P.search) search.appendChild(button("✕", "", () => { P.search = ""; P.page = 0; drawPick(); }));
-      }
+      search.appendChild(button("Filter: " + cur[0] + (P.filterOpen ? " ▴" : " ▾"), "pre-filter" + (P.group !== "all" ? " primary" : ""),
+        () => { P.filterOpen = !P.filterOpen; drawPick(); }));
+      const inp = el("input"); inp.type = "text"; inp.value = P.search; inp.placeholder = "Rezept suchen …";
+      const clear = button("✕", "", () => { P.search = ""; P.page = 0; drawPick(); });
+      clear.hidden = !P.search;
+      inp.addEventListener("input", () => { P.search = inp.value; P.page = 0; clear.hidden = !P.search; drawTiles(); });
+      search.appendChild(inp); search.appendChild(clear);
       main.appendChild(search);
+      if (P.filterOpen) {
+        const tabs = el("div", null, "pre-tabs pre-filterlist");
+        groups.forEach((g) => tabs.appendChild(button(g[0], P.group === g[1] ? "primary" : "",
+          () => { P.group = g[1]; P.page = 0; P.filterOpen = false; drawPick(); })));
+        main.appendChild(tabs);
+      }
       const holder = el("div", null, "pre-holder");
       main.appendChild(holder);
       drawTiles();
@@ -222,8 +221,7 @@
       const grid = el("div", null, "pre-grid");
       list.slice(P.page * PAGE, P.page * PAGE + PAGE).forEach((r) => {
         const t = button(null, "tile", () => chooseRecipe(r));
-        t.appendChild(el("span", r.number, "num"));
-        t.appendChild(el("span", r.name, "name"));
+        t.appendChild(el("span", r.name, "name"));      // ohne Rezeptnummer
         grid.appendChild(t);
       });
       holder.appendChild(grid);
@@ -301,7 +299,7 @@
     function drawAmountKeep() { const y = main.scrollTop; drawAmount(); main.scrollTop = y; }
     function drawAmount() {
       main.textContent = "";
-      main.appendChild(title(rec.number + " " + rec.name, opt.knead ? "Knetzeit " + opt.knead : ""));
+      main.appendChild(title(rec.name, opt.knead ? "Knetzeit " + opt.knead : ""));
       const body = el("div", null, "pre-body");
       main.appendChild(body);
       const sole = f.flour || f.lead;
@@ -509,7 +507,7 @@
       const d = doughs();
       const r = shownResult();
       const head = el("div", null, "pre-head");
-      head.appendChild(title(rec.number + " " + rec.name, "Version " + calc.recipe.version_no + (calc.recipe.current_version ? " (aktuell)" : "") + " · " + fmtKg(calc.demand ? calc.demand.target_g : calc.totals.target_g) + " · " + (d.length || 1) + " Teig" + (d.length > 1 ? "e" : "") +
+      head.appendChild(title(rec.name, "Version " + calc.recipe.version_no + (calc.recipe.current_version ? " (aktuell)" : "") + " · " + fmtKg(calc.demand ? calc.demand.target_g : calc.totals.target_g) + " · " + (d.length || 1) + " Teig" + (d.length > 1 ? "e" : "") +
         (r.totals && r.totals.knead ? " · Knetzeit " + r.totals.knead : "")));
       head.appendChild(el("div", null, "grow"));
       head.appendChild(button(summary ? "Zeilen" : "Zusammenfassung", "", () => { summary = !summary; drawOverview(); }));
@@ -580,7 +578,7 @@
         await ctx.act(null, "orders/" + order.id + "/start", { station: ctx.st, dough_index: 1 });
       } else {
         if (ctx.setLast) ctx.setLast(order.id);
-        info("Auftrag angelegt: " + rec.number + " " + rec.name + " für " + fmtDay(day) + " (Produktionsliste).");
+        info("Auftrag angelegt: " + rec.name + " für " + fmtDay(day) + " (Produktionsliste).");
       }
       await ctx.refresh();
       reset(); screen = "pick"; f = freshInput(); saved = null; calc = null; fixed = false; day = ctx.today();

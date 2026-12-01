@@ -232,7 +232,9 @@
   .pre-search button.wide { flex: 1; text-align: left; }
   .pre-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: .8vw; }
   .pre-grid .tile { display: flex; flex-direction: column; align-items: flex-start; min-height: 11vh; padding: .8vh .8vw; text-align: left; }
-  .pre-grid .tile .num { font-size: 2vh; color: var(--muted); } .pre-grid .tile .name { font-size: 2.4vh; }
+  .pre-grid .tile { justify-content: center; } .pre-grid .tile .name { font-size: 2.6vh; font-weight: 600; }
+  .pre-search .pre-filter { flex: 0 0 auto; min-width: 22vw; text-align: left; }
+  .pre-filterlist { padding: 1vh 1vw; background: var(--panel, #fff); border: 1px solid var(--line, #ccc); border-radius: 1.2vh; }
   .pre-pages { display: flex; align-items: center; justify-content: center; gap: 2vw; margin-top: 1vh; font-size: 2.4vh; }
   .pre-sec { font-size: 2.2vh; color: var(--muted); margin-top: 1.2vh; }
   button.pre-tile { display: flex; flex-direction: column; align-items: flex-start; min-width: 16vw; min-height: 10vh; }
