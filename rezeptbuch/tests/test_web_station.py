@@ -172,3 +172,11 @@ def test_station_extra_views_stufe3():
     assert "innerHTML" not in js and "alert(" not in js and "confirm(" not in js
     for mode in ("focus-light", "focus-dark", "plus", "compact", "normal"):
         assert f'"{mode}"' in js
+
+
+def test_planner_bar_not_fixed_0_10_66():
+    """Planer: Leiste unten ist letztes Element einer bildschirmhohen Seite mit eigenem Scrollbereich (HA-App, 01.12.2026)."""
+    html = (STATIC / "plan.html").read_text(encoding="utf-8")
+    assert 'id="page-scroll"' in html and "overflow-y: auto" in html
+    assert "position: fixed; left: 0; right: 0; bottom: 0" not in html
+    assert html.index('id="page-scroll"') < html.index('id="bar-input"')

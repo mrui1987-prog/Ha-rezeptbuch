@@ -8,8 +8,12 @@
 <style>
   /* Planer P-B (Modul 10 C2, docs/planer.md 6–10): Eingabe je Tag, „Jetzt planen“ mit Vorschau, Rohstoffe.
      Ohne PIN (K10-P5); auch im Admin-Reiter „Planer → Planen“ eingebettet. Tablet quer, große Tasten. */
-  body { padding: 1.5vh 2vw 12vh; font-size: 2.2vh; min-height: 100vh; }
-  body.embedded { padding-top: .5vh; }
+  /* Eigener Scrollbereich, Leiste unten als festes letztes Element: in der HA-App wächst die Seite sonst mit ihrem
+     Inhalt, und eine per position:fixed angeheftete Leiste bleibt beim Scrollen mitten auf der Seite stehen
+     (Meldung Michael 01.12.2026, 20:32) */
+  body { padding: 0; font-size: 2.2vh; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  #page-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 1.5vh 2vw 2vh; }
+  body.embedded #page-scroll { padding-top: .5vh; }
   header { display: flex; align-items: center; gap: 1.5vw; flex-wrap: wrap; margin-bottom: 1vh; }
   header h1 { margin: 0; font-size: 3.4vh; flex: 1; }
   header a { color: var(--accent); font-size: 2vh; }
@@ -37,7 +41,7 @@
   .art input { width: 6.5rem; font-size: 2.6vh; padding: .6vh .4vw; text-align: right; }
   .art .ono { min-height: 6vh; min-width: 7.5rem; font-size: 2.2vh; }
   .art .more { min-height: 6vh; font-size: 2vh; }
-  .sticky { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 2px solid var(--line);
+  .sticky { position: static; flex: 0 0 auto; background: var(--panel); border-top: 2px solid var(--line);
             padding: 1vh 2vw; display: flex; gap: 1vw; align-items: center; z-index: 10; }
   .sticky .grow { flex: 1; color: var(--muted); }
   .sticky button { min-height: 7vh; font-size: 2.5vh; min-width: 14rem; }
@@ -77,6 +81,7 @@
 </style>
 </head>
 <body>
+<div id="page-scroll">
 <div id="notice" class="notice hidden"></div>
 <header>
   <h1>Planer</h1>
@@ -123,6 +128,7 @@
     werden weiter beim Wiegen abgezogen.</p>
   <div id="s-out"></div>
 </section>
+</div>
 
 <div class="sticky" id="bar-input">
   <span class="grow" id="dirty">Keine Änderungen.</span>

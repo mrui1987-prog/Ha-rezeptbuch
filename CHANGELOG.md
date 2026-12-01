@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.10.66 – Fix: Leiste „Plan speichern“ im Planer rutscht nicht mit
+- Meldung Michael 01.12.2026, 20:32 (iPad, HA-App): Beim Scrollen blieb die untere Leiste mitten auf der Seite stehen. Ursache: In der HA-App wächst die Seite mit ihrem Inhalt, eine fest an den Bildschirmrand geheftete Leiste bleibt dann an der alten Stelle. Jetzt ist die Planer-Seite genau bildschirmhoch, der Inhalt scrollt in einem eigenen Bereich, die Leisten „Plan speichern“ und „Aufträge anlegen“ stehen fest unten.
+
 ## 0.10.65 – Oberfläche Stufe 3: drei zusätzliche Wiegeansichten zum Ausprobieren
 - Station: Die Taste „Ansicht“ (bisher „Kompakt“) schaltet reihum Normal → Kompakt → Fokus hell → Fokus dunkel → Kompakt plus; jedes Gerät merkt sich seine Wahl. Normal- und Kompaktansicht sind unverändert (Michael 30.11.2026).
 - **Fokus hell/dunkel:** Ist-Gewicht riesig über die ganze Breite, Soll rechts neben dem Zutatennamen, dicker Ampelbalken, „noch … g“, Hinweis, „Danach: …“; links schmale Fortschrittsliste mit Knetzeit; Tasten Tara, Behälter, Übersicht, Überspringen, Quittieren, Ansicht.
