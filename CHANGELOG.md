@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.10.68 – Station: Übersicht aufgeräumt, keine Nummern mehr
+- Wunsch Michael 01.12.2026, 22:10: Nummern vor Rezepten und Artikeln konnten missverstanden werden, die Übersicht sollte übersichtlicher sein.
+- Station ohne Nummern: Kopf („Weckteig“), „Danach: …“, Abschlussbild, Chargen, Artikelliste und Produktionsliste zeigen nur noch Namen.
+- Übersicht: kurze Überschrift mit „4 von 9 erledigt“, Bedienhinweis klein rechts. Artikel als Tabelle Artikel · Stück · Ganze (z. B. 2 × 30) · übrig. Zutaten mit festen Spalten #, Zutat, Soll, Ist, Status; Status zeigt „✓ …“, „▶ jetzt“, „offen“ oder „wartet“ statt leerer Spalte.
+- Kopf rechts: „Zutat x von y“ steht nur noch in der Mitte; „Kein offener Auftrag für heute“ erscheint nicht mehr während eines laufenden Teigs, „Nächster Auftrag“ heißt „Danach“.
+- Nur Oberfläche, keine API- oder Datenbankänderung.
+
 ## 0.10.67 – Vorwahl: Filter zum Ausklappen, Suche nach Name statt Nummer
 - Wunsch Michael 01.12.2026, 21:45: Die Gruppen standen alle als Reihen von Tasten oben – unübersichtlich. Jetzt eine Taste „Filter: Häufig ▾“, die die Gruppen erst beim Antippen aufklappt; nach der Wahl klappt sie wieder zu.
 - Rezeptnummern sind bei Bäckern unbeliebt: Die Kacheln zeigen nur noch den Namen (größer), „Alle“ und Gruppen sind nach Namen sortiert, das Suchfeld „Rezept suchen …“ sucht im Namen. Wer doch Ziffern tippt, findet weiter auch die Nummer. Die Umschaltung „Nummer/Name“ und die Zifferntastatur entfallen; in den Überschriften der Vorwahl steht nur noch der Name.

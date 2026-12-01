@@ -161,7 +161,19 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .item-sub { font-size: 2.2vh; color: var(--muted); margin-bottom: .6vh; }
   .articles { margin: 0 0 1.2vh; padding: .8vh 1vw; border-radius: 8px; background: rgba(127,127,127,.12); }
-  .art-line { font-size: 2.8vh; font-weight: 600; line-height: 1.35; }
+  .art-table { width: 100%; border-collapse: collapse; font-size: 2.6vh; }
+  .art-table th { font-size: 1.9vh; color: var(--muted); font-weight: 600; text-align: left; padding: .2vh .6vw; }
+  .art-table td { font-weight: 600; padding: .4vh .6vw; border-top: 1px solid rgba(127,127,127,.25); }
+  .art-table .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; width: 12%; }
+  .ov-head { display: flex; align-items: baseline; gap: 1.5vw; flex-wrap: wrap; margin-bottom: 1vh; }
+  .ov-head h2.view { margin: 0; }
+  .ov-count { font-size: 2.6vh; font-weight: 700; }
+  .ov-tip { font-size: 2.1vh; color: var(--muted); margin-left: auto; }
+  table.list.ov { table-layout: fixed; font-size: 2.8vh; }
+  table.list.ov td { padding: 1vh .8vw; }
+  col.ov-c-pos { width: 6%; } col.ov-c-g { width: 15%; } col.ov-c-st { width: 22%; }
+  table.list.ov td.ov-st { font-size: 2.2vh; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.list.ov tr.current td.ov-st { color: var(--text); }
   .weigh-area { flex: 1; display: flex; flex-direction: column; min-height: 0; }          /* Wiegebereich sitzt unten, über den Tasten */
   .sollist { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6vw; flex: 1; min-height: 0; }
   .sollist .box { height: 100%; display: flex; flex-direction: column; }
@@ -675,18 +687,18 @@
     if ($("n-title").textContent !== title) { $("n-title").textContent = title; fit($("n-title"), 15, 6); }
     $("n-sub").textContent = sub;
     if (b) {
-      $("h-recipe").textContent = (b.recipe ? b.recipe.number + " " + b.recipe.name : "?");
+      $("h-recipe").textContent = (b.recipe ? b.recipe.name : "?");
       const total = b.items.reduce((s, i) => s + (i.target_g || 0), 0);
       $("h-info").textContent = "Teig " + b.dough_index + " von " + b.dough_count + " · " + RB.kg(total) +
-        " · Zutat " + Math.min(b.progress.done + 1, b.progress.total) + " von " + b.progress.total +
         " · Charge " + b.batch_no + (b.status !== "running" ? " · " + (b.status === "done" ? "fertig" : PAUSE_TEXT[b.pause_reason] || "pausiert") : "");
     } else {
       $("h-recipe").textContent = "Keine Verwiegung";
       $("h-info").textContent = "";
     }
     const n = nextOrder();
-    $("h-next").textContent = n ? "Nächster Auftrag: " + n.order.recipe.number + " " + n.order.recipe.name +
-      " · Teig " + n.dough.dough_index + " von " + n.order.doughs.length + " · " + RB.kg(n.dough.target_g) : "Kein offener Auftrag für heute.";
+    // während eines eigenen Teigs kein „Kein offener Auftrag“ – verwirrt nur (Michael 01.12.2026, 22:10)
+    $("h-next").textContent = n ? "Danach: " + n.order.recipe.name +
+      " · Teig " + n.dough.dough_index + " von " + n.order.doughs.length + " · " + RB.kg(n.dough.target_g) : (b ? "" : "Kein offener Auftrag für heute.");
   }
 
   // Untere Leiste: beim laufenden Wiegen ausgeblendet, „☰ Mehr“ blendet sie für 15 s ein
@@ -935,26 +947,38 @@
     };
   }
 
+  // Übersicht aufgeräumt (Michael 01.12.2026, 22:10): kurze Überschrift, Artikel als Tabelle ohne Nummern,
+  // Zutaten mit festen Spalten, Status als Wort/Zeichen statt leerer Spalten
   function viewOverview(main) {
     const b = S.mine;
-    main.appendChild(el("h2", "Übersicht – offene Zutat antippen: jetzt wiegen oder weglassen", "view"));
+    const head = el("div", null, "ov-head");
+    head.appendChild(el("h2", "Übersicht", "view"));
+    head.appendChild(el("span", b.progress.done + " von " + b.progress.total + " erledigt", "ov-count"));
+    head.appendChild(el("span", "Offene Zutat antippen: jetzt wiegen oder weglassen", "ov-tip"));
+    main.appendChild(head);
     // Stück und Ganze je Artikel aus dem Planer (Wunsch Michael 27.11.2026, 21:19)
     const ord = S.orders.find((o) => o.id === b.order_id);
     if (ord && ord.articles && ord.articles.length) main.appendChild(articleBlock(ord));
-    const t = el("table", null, "list");
+    const t = el("table", null, "list ov");
+    const cols = el("colgroup");
+    ["ov-c-pos", "ov-c-name", "ov-c-g", "ov-c-g", "ov-c-st"].forEach((c) => cols.appendChild(el("col", null, c)));
+    t.appendChild(cols);
     const hr = el("tr");
-    [["Pos."], ["Zutat"], ["Soll", "r"], ["Ist", "r"], ["Quittung"]].forEach((h) => hr.appendChild(el("th", h[0], h[1] || "")));
+    [["#"], ["Zutat"], ["Soll", "r"], ["Ist", "r"], ["Status"]].forEach((h) => hr.appendChild(el("th", h[0], h[1] || "")));
     t.appendChild(el("thead")).appendChild(hr);
     const body = el("tbody");
     b.items.forEach((it) => {
-      const tr = el("tr", null, it.done ? "done" : (it.position === b.current_position ? "current pick" : "pick"));
+      const now = !it.done && it.position === b.current_position;
+      const tr = el("tr", null, it.done ? "done" : (now ? "current pick" : "pick"));
       tr.appendChild(el("td", it.position));
       let name = (it.item_type === "sub_recipe" && !it.from_stock ? "+ " : "") + it.name;
       if (it.unit_label && it.units_target) name += " (" + it.units_target + " × " + it.unit_label + " + " + g(it.rest_target_g) + ")";
       tr.appendChild(el("td", name));
       tr.appendChild(el("td", g(it.target_g), "r"));
       tr.appendChild(el("td", it.done ? g(it.actual_g) : "", "r"));
-      tr.appendChild(el("td", it.done ? (it.ack_text || "") + (it.station_id ? " · W" + it.station_id : "") : (it.blocked ? "wartet" : "")));
+      const st = it.done ? "✓ " + (it.ack_text || "erledigt") + (it.station_id ? " · W" + it.station_id : "")
+        : now ? "▶ jetzt" : it.blocked ? "wartet" : "offen";
+      tr.appendChild(el("td", st, "ov-st"));
       if (!it.done) {
         // Antippen: jetzt wiegen oder endgültig weglassen (Rückfrage kommt vom Server)
         tr.addEventListener("click", async () => {
@@ -993,7 +1017,7 @@
   function viewDone(main) {
     const b = S.mine;
     main.appendChild(el("div", "Wiegevorgang abgeschlossen", "big-msg"));
-    const text = [(b.recipe ? b.recipe.number + " " + b.recipe.name : "") + " · Teig " + b.dough_index + " von " + b.dough_count + " · Charge " + b.batch_no,
+    const text = [(b.recipe ? b.recipe.name : "") + " · Teig " + b.dough_index + " von " + b.dough_count + " · Charge " + b.batch_no,
       b.note ? "Hinweis: " + b.note.text : "", knead(b)].filter(Boolean).join("\n\n");
     main.appendChild(el("div", text, "text-block"));
     main.appendChild(el("div", "Behälter abnehmen – das schließt den Teig ab. Ohne Waage: „OK“.", "hint"));
@@ -1098,7 +1122,7 @@
     rows.forEach((r) => {
       const tr = el("tr");
       tr.appendChild(el("td", r.d.batch.batch_no));
-      const rcell = el("td", r.o.recipe.number + " " + r.o.recipe.name);
+      const rcell = el("td", r.o.recipe.name);
       // Hinweis „Menge nur für diesen Auftrag“ (Michael 30.11.2026, 11:5x)
       if (r.o.changed_count) rcell.appendChild(el("div", "✎ Menge geändert (nur dieser Auftrag)", "warn-note"));
       tr.appendChild(rcell);
@@ -1162,13 +1186,29 @@
     return t;
   }
 
-  function articleLine(x) {
-    return x.register_no + " " + x.name + ": " + (x.whole_text || x.quantity_text) + (x.carryover ? " (Übertrag)" : "");
-  }
   function articleBlock(o) {
     const box = el("div", null, "articles");
     box.appendChild(el("div", "Artikel in diesem Auftrag" + (o.dough_count > 1 ? " (für alle " + o.dough_count + " Teige zusammen)" : ""), "item-sub"));
-    o.articles.forEach((x) => box.appendChild(el("div", articleLine(x), "art-line")));
+    const t = el("table", null, "art-table");
+    const hr = el("tr");
+    [["Artikel"], ["Stück", "r"], ["Ganze", "r"], ["übrig", "r"]].forEach((h) => hr.appendChild(el("th", h[0], h[1] || "")));
+    t.appendChild(el("thead")).appendChild(hr);
+    const body = el("tbody");
+    o.articles.forEach((x) => {
+      const tr = el("tr");
+      tr.appendChild(el("td", x.name + (x.carryover ? " (Übertrag)" : "")));
+      if (x.wholes) {
+        const spare = x.wholes * x.per_whole - x.pieces;
+        tr.appendChild(el("td", String(x.pieces), "r"));
+        tr.appendChild(el("td", x.wholes + " × " + x.per_whole, "r"));
+        tr.appendChild(el("td", spare ? String(spare) : "–", "r"));
+      } else {
+        const td = el("td", x.quantity_text || "", "r"); td.colSpan = 3; tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    });
+    t.appendChild(body);
+    box.appendChild(t);
     return box;
   }
 
@@ -1184,7 +1224,7 @@
     const t = el("table", null, "list sub");
     a.articles.forEach((x) => {
       const tr = el("tr");
-      tr.appendChild(el("td", x.register_no + " " + x.name));
+      tr.appendChild(el("td", x.name));
       tr.appendChild(el("td", x.plan_date.slice(8, 10) + "." + x.plan_date.slice(5, 7) + ". · Auftrag " + x.order_no));
       tr.appendChild(el("td", x.whole_text || x.quantity_text));
       tr.appendChild(el("td", x.carryover ? "Übertrag" : RB.grams(x.amount_g), "r"));

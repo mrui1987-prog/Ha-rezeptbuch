@@ -44,7 +44,7 @@
       const c = el("div", null, "pl-card" + (CLOSED(o) ? " closed" : "") + (o.parent ? " sub" : ""));
       const info = button(null, "pl-main", () => { sel = o.id; draw(); });
       const top = el("div", null, "pl-top");
-      top.appendChild(el("span", o.recipe.number + " " + o.recipe.name, "pl-name"));
+      top.appendChild(el("span", o.recipe.name, "pl-name"));
       top.appendChild(el("span", STATUS[o.status] || o.status, "pl-state " + o.status));
       info.appendChild(top);
       const bits = [sizeText(o)];
@@ -140,7 +140,7 @@
       await ctx.act(btn, "orders/" + o.id + "/start", { station: ctx.st, dough_index: ix });
     }
     async function remove(o) {
-      const ok = await RB.dialog({ title: "Auftrag löschen", text: o.recipe.number + " " + o.recipe.name + " wirklich löschen?",
+      const ok = await RB.dialog({ title: "Auftrag löschen", text: o.recipe.name + " wirklich löschen?",
         buttons: [{ label: "Zurück", value: false }, { label: "Löschen", value: true, kind: "danger" }] });
       if (!ok) return;
       try { await RB.api("orders/" + o.id, { method: "DELETE", body: { confirm: true } }); }
@@ -175,7 +175,7 @@
       main.textContent = "";
       main.classList.add("pl");
       const head = el("div", null, "pl-head");
-      head.appendChild(el("div", o.recipe.number + " " + o.recipe.name + " – " + sizeText(o), "pl-day"));
+      head.appendChild(el("div", o.recipe.name + " – " + sizeText(o), "pl-day"));
       head.appendChild(el("span", STATUS[o.status] || o.status, "pl-state " + o.status));
       main.appendChild(head);
       if (o.fixed_station) main.appendChild(el("div", "Fest an Waage " + o.fixed_station, "pl-sub"));

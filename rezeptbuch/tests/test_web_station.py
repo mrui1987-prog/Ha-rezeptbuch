@@ -196,3 +196,12 @@ def test_preselect_filter_and_name_search_0_10_67():
     assert "Nummer eingeben" not in js and "byName" not in js
     assert 'el("span", r.number' not in js and "rec.number + " not in js
     assert 'localeCompare' in js
+
+
+def test_station_overview_without_numbers_0_10_68():
+    """Station: keine Rezept-/Artikelnummern, Übersicht mit Artikeltabelle und Statusspalte (Michael 01.12.2026, 22:10)."""
+    html = (STATIC / "station.html").read_text(encoding="utf-8")
+    assert "recipe.number" not in html and "register_no + " not in html
+    assert "art-table" in html and '"Ganze"' in html and "ov-st" in html and "erledigt" in html
+    pl = (STATIC / "ui" / "prodlist.js").read_text(encoding="utf-8")
+    assert "recipe.number" not in pl
