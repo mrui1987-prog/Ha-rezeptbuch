@@ -399,3 +399,41 @@ def test_flow_warning_off_by_default(make_rig):
     rig.store.save_strand("cold", {"flow_lpm": 15.0})
     rig.run(rig.engine.start_probe("cold", 20))
     assert NOTIFY not in rig.ha.service_names()
+
+
+# ---- 0.1.4: progress for the bars --------------------------------------------------
+
+def test_status_progress_estimates_open_step_and_measures_after(make_rig):
+    rig = make_rig()
+    rig.store.save_strand("warm", {"flow_lpm": 20.0, "preflow_l": 0.5})
+    seen = []
+    start = rig.clock.now
+
+    def peek():
+        seen.append(rig.engine.status())
+    rig.ha.at(start + 10, peek)                     # warm valve open
+    rig.ha.at(start + 70, lambda: (peek(), rig.engine.ack()))
+    rig.ha.at(start + 90, peek)                     # cold running
+    run = rig.run(rig.engine.start_dose(20, 20))
+    assert run["status"] == "done"
+    first = seen[0]["progress"]
+    assert first["kind"] == "dose" and first["total"]["target"] == 20
+    warm = first["strands"]["warm"]
+    assert warm["done"] == 0 and 0 < warm["est"] < warm["target"]
+    assert "t0_mono" not in seen[0]
+    waiting = seen[1]["progress"]["strands"]["warm"]
+    assert seen[1]["state"] == "need_ack" and waiting["done"] == 0 and waiting["est"] > 0
+    later = seen[2]["progress"]["strands"]
+    assert seen[2]["strand"] == "cold" and later["warm"]["done"] > 0
+    # cold target = rest after the measured warm
+    assert later["cold"]["target"] == pytest.approx(20 - later["warm"]["done"], abs=0.01)
+    assert "progress" not in rig.engine.status()          # idle: no progress
+
+
+def test_status_progress_for_probe(make_rig):
+    rig = make_rig()
+    seen = []
+    rig.ha.at(rig.clock.now + 8, lambda: seen.append(rig.engine.status()))
+    rig.run(rig.engine.start_probe("cold", 20))
+    p = seen[0]["progress"]
+    assert p["kind"] == "probe" and p["strands"]["cold"]["target"] > 0
