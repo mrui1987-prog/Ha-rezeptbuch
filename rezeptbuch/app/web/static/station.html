@@ -593,6 +593,7 @@
     cBox.classList.toggle("hidden", !show);
     $("b-compact").classList.toggle("hidden", !(b && b.status === "running"));
     $("b-compact").textContent = "Ansicht: " + views.label() + " ▸";
+    $("c-exit").textContent = "Ansicht: " + views.label() + " ▸";
     if (!show) return;
     const w = S.weigh && S.weigh.batch_id === b.id ? S.weigh : null;
     const target = w && w.target_g !== null && w.target_g !== undefined ? w.target_g : cur.rest_target_g;
@@ -618,7 +619,8 @@
     if (S.mine) act(ev.currentTarget, "batches/" + S.mine.id + "/container", { station: ST, action: "change" });
   });
   $("c-skip").addEventListener("click", (ev) => skipCurrent(ev.currentTarget));
-  $("c-exit").addEventListener("click", () => { views.setMode("normal"); compact = false; render(); });
+  // Kompaktansicht verdeckt die untere Leiste: ihre Taste schaltet reihum weiter wie „Ansicht“ (Meldung Michael 01.12.2026, 20:34)
+  $("c-exit").addEventListener("click", () => { views.next(); compact = views.isCompact(); S.view = "weigh"; render(); });
   $("c-ack").addEventListener("click", (ev) => {
     const cur = current();
     if (S.mine && cur) act(ev.currentTarget, "batches/" + S.mine.id + "/ack", { station: ST, position: cur.position }, 1000);

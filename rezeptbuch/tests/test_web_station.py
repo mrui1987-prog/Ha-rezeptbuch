@@ -180,3 +180,10 @@ def test_planner_bar_not_fixed_0_10_66():
     assert 'id="page-scroll"' in html and "overflow-y: auto" in html
     assert "position: fixed; left: 0; right: 0; bottom: 0" not in html
     assert html.index('id="page-scroll"') < html.index('id="bar-input"')
+
+
+def test_compact_exit_cycles_views_0_10_66():
+    """Kompaktansicht: Taste c-exit schaltet zur nächsten Ansicht statt immer auf Normal (01.12.2026)."""
+    html = (STATIC / "station.html").read_text(encoding="utf-8")
+    i = html.index('$("c-exit").addEventListener')
+    assert "views.next()" in html[i:i + 200]

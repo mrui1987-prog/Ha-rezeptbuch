@@ -1,6 +1,7 @@
 # Änderungen
 
-## 0.10.66 – Fix: Leiste „Plan speichern“ im Planer rutscht nicht mit
+## 0.10.66 – Fixes: Planer-Leiste rutscht nicht mit; Station schaltet nur zwischen Normal und Kompakt
+- Meldung Michael 01.12.2026, 20:34: Die Taste „Ansicht“ schaltete nur zwischen Normal und Kompakt. Ursache: In der Kompaktansicht ist die untere Leiste verdeckt, deren eigene Taste „✕ Normale Ansicht“ sprang immer zurück auf Normal. Sie heißt jetzt „Ansicht: Kompakt ▸“ und schaltet reihum weiter (Fokus hell → Fokus dunkel → Kompakt plus → Normal).
 - Meldung Michael 01.12.2026, 20:32 (iPad, HA-App): Beim Scrollen blieb die untere Leiste mitten auf der Seite stehen. Ursache: In der HA-App wächst die Seite mit ihrem Inhalt, eine fest an den Bildschirmrand geheftete Leiste bleibt dann an der alten Stelle. Jetzt ist die Planer-Seite genau bildschirmhoch, der Inhalt scrollt in einem eigenen Bereich, die Leisten „Plan speichern“ und „Aufträge anlegen“ stehen fest unten.
 
 ## 0.10.65 – Oberfläche Stufe 3: drei zusätzliche Wiegeansichten zum Ausprobieren
