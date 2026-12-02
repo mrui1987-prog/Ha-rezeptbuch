@@ -1,0 +1,156 @@
+// Wasser-Knopf, Wasserzeile und Teigendtemperatur an der Station (W-B Teil 2, 0.10.69).
+// docs/konzept-wasser-anbindung.md 3.5 (Michael 01.12.2026, 16:34 / 22:06 / 22:17):
+// weiter abwiegen; kleiner Knopf blinkt bei „Start“/„Kaltwasser-Start“; Tippen während des Laufs öffnet die
+// Wasserstation (dort STOPP); nach der letzten Zutat „Teigendtemperatur?“ (überspringbar).
+// Lage des Knopfs (oben links über Datum/Wetter) mit dem Oberflächen-Chat abzustimmen.
+"use strict";
+(function () {
+  const el = RB.el;
+  const dec = (v, n) => (Math.round(v * Math.pow(10, n || 1)) / Math.pow(10, n || 1)).toLocaleString("de-DE");
+
+  function create(opts) {
+    const st = opts.st;
+    let panel = null, active = false;
+    let lastBatch = null, wasOpen = false, doneUntil = 0, doneTimer = null;
+    const asked = {};
+
+    const knob = el("button", "", "water-knob hidden keep");
+    knob.type = "button";
+    document.body.appendChild(knob);
+
+    RB.api("water-settings").then((s) => {
+      panel = s.panel; active = s.active;
+      if (opts.onSettings) opts.onSettings(s);
+    }).catch(() => { /* ohne Einstellungen: Knopf bleibt aus */ });
+
+    function order(b) { return b && b.water && b.water.order ? b.water.order : null; }
+
+    function openStation() {
+      if (!panel) { opts.info("Wasserstation nicht eingerichtet."); return; }
+      try { window.top.location.href = panel; } catch (e) { location.href = panel; }
+    }
+
+    function strandText(strang, verb) {
+      if (strang === "warm") return "Warmwasser" + verb;
+      if (strang === "cold") return "Kaltwasser" + verb;
+      return "Wasser" + verb;
+    }
+
+    // Zustand → Beschriftung, Blinken, Aktion (zustand vom Wasser-Add-on 0.1.5)
+    function look(o) {
+      if (o.offline) return { text: "Wasser: keine Verbindung", cls: "warn", action: "hand" };
+      switch (o.zustand) {
+        case "wartet": return { text: "Wasser wartet (Platz " + (o.platz || "?") + ")", cls: "", action: "hand" };
+        case "bereit":
+          if (o.blockiert) return { text: "Wasser: Handlauf läuft", cls: "", action: "station" };
+          return { text: strandText(o.strang, "-Start"), cls: "blink", action: "start" };
+        case "laeuft": return { text: strandText(o.strang, " läuft") + (o.progress_l !== null && o.progress_l !== undefined
+          ? " ≈ " + dec(o.progress_l) + " l" : ""), cls: "run", action: "station" };
+        case "bereit_kalt": return { text: "Kaltwasser-Start", cls: "blink", action: "kalt" };
+        case "fertig": return { text: "Wasser fertig – kommt beim Weiter", cls: "", action: null };
+        default: return { text: "Wasser " + dec(o.volume_l, 2) + " l", cls: "", action: "hand" };
+      }
+    }
+
+    async function press(b, o, action, button) {
+      if (action === "station") { openStation(); return; }
+      if (!action) return;
+      if (action === "hand") {
+        const ok = await RB.dialog({ title: "Wasser", text: o.offline
+          ? "Das Wasser-Add-on antwortet nicht. Wasser von Hand wiegen?"
+          : "Wasser wartet auf Platz " + (o.platz || "?") + ". Wasser lieber von Hand wiegen? Der Auftrag wird verworfen.",
+          buttons: [{ label: "Abbrechen", value: false }, { label: "Wasserstation öffnen", value: "station" },
+            { label: "Von Hand wiegen", value: true, kind: "primary" }] });
+        if (ok === "station") { openStation(); return; }
+        if (ok !== true) return;
+        await opts.act(button, "batches/" + b.id + "/water", { station: st, action: "hand", confirm: true });
+        return;
+      }
+      await opts.act(button, "batches/" + b.id + "/water", { station: st, action: action }, 1000);
+    }
+
+    function paint(b) {
+      const o = order(b);
+      if (b && b.id !== lastBatch) { lastBatch = b.id; wasOpen = false; doneUntil = 0; }
+      const open = !!(o && o.state === "open" && (b.status === "running" || b.status === "paused"));
+      if (wasOpen && o && o.state === "done" && !doneUntil) {
+        doneUntil = Date.now() + 3000;                     // kurz „Fertig“, dann verschwindet der Knopf
+        if (doneTimer) clearTimeout(doneTimer);
+        doneTimer = setTimeout(() => { doneTimer = null; opts.repaint(); }, 3100);
+      }
+      wasOpen = open;
+      const showDone = doneUntil && Date.now() < doneUntil;
+      const show = open || showDone;
+      knob.classList.toggle("hidden", !show);
+      document.body.classList.toggle("water-on", !!show);
+      if (!show) return;
+      if (showDone) { knob.textContent = "Wasser fertig ✓"; knob.className = "water-knob keep done"; knob.onclick = null; return; }
+      const l = look(o);
+      knob.textContent = l.text;
+      knob.className = "water-knob keep " + l.cls;
+      knob.onclick = () => press(b, o, l.action, knob);
+    }
+
+    // Große Fläche, wenn die Wasserzeile die aktuelle Zutat ist (alles andere ist erledigt)
+    function view(area, b, cur) {
+      const o = order(b) || {};
+      const t = b.water && b.water.temp;
+      area.appendChild(el("div", "Wasser vom Wasser-Add-on: " + dec(cur.target_g / 1000, 2) + " l" +
+        (o.temp_c !== null && o.temp_c !== undefined ? " · " + dec(o.temp_c) + " °C" : ""), "big-msg"));
+      if (t && t.ice_g) area.appendChild(el("div", "Dazu " + t.ice_g + " g Scherbeneis (eigene Zeile, wird gewogen).", "item-sub"));
+      area.appendChild(el("div", "Der Teig schließt ab, sobald das Wasser fertig ist.", "hint"));
+      const row = el("div", null, "main-actions");
+      const l = look(o);
+      const big = el("button", l.text, l.action === "start" || l.action === "kalt" ? "go" : "");
+      big.type = "button";
+      big.addEventListener("click", () => press(b, o, l.action, big));
+      row.appendChild(big);
+      const hand = el("button", "Wasserstation", "");
+      hand.type = "button";
+      hand.addEventListener("click", openStation);
+      row.appendChild(hand);
+      area.appendChild(row);
+    }
+
+    // Hinweis an der Wasserzeile, wenn sie von Hand gewogen wird
+    function handHint(b, cur) {
+      const o = order(b);
+      if (!o || o.state !== "hand" || (o.positions || []).indexOf(cur.position) < 0) return null;
+      return (o.temp_c !== null && o.temp_c !== undefined ? "Wassertemperatur " + dec(o.temp_c) + " °C. " : "") + (o.message || "");
+    }
+
+    async function askTemp(b) {
+      const t = b.water && b.water.temp;
+      if (!t || !t.ask || asked[b.id]) return;
+      asked[b.id] = true;
+      const v = await RB.numpad({ title: "Teigendtemperatur?", unit: "°C", decimal: true, max: 4,
+        text: "Mit dem Einstichthermometer messen (Soll " + dec(t.target_c) + " °C).", cancelLabel: "Überspringen" });
+      const body = v === null || v === "" ? { station: st, skip: true } : { station: st, temp_c: v };
+      try {
+        const r = await RB.api("batches/" + b.id + "/dough-temp", { method: "POST", body: body });
+        if (!body.skip && r.learned_k !== null && r.learned_k !== undefined) {
+          opts.info("Teig " + dec(r.end_temp_c) + " °C – Knet-Erwärmung " + dec(r.learned_k) + " K (Mittel " + dec(r.learned_mean_k) + " K).");
+        }
+      } catch (err) { opts.info(err.message); }
+    }
+
+    function warning(b) {
+      const t = b && b.status === "running" && b.water && b.water.temp;
+      if (t && t.warning) RB.notice.set("water-warn", "orange", t.warning);
+      else RB.notice.clear("water-warn");
+    }
+
+    // Live-Nachricht „water“ (≈ jede Sekunde während des Laufs)
+    function live(b, m) {
+      const o = order(b);
+      if (!o || !b || m.batch_id !== b.id) return false;
+      ["zustand", "platz", "strang", "progress_l", "blockiert", "offline"].forEach((k) => { if (k in m) o[k] = m[k]; });
+      return true;
+    }
+
+    return { paint: paint, view: view, handHint: handHint, askTemp: askTemp, warning: warning, live: live,
+             openStation: openStation, active: () => active };
+  }
+
+  window.RBWater = { create: create };
+})();

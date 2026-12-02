@@ -14,6 +14,7 @@ import json
 import sqlite3
 
 from ..db import transaction
+from ..water.heat import heat_info
 from ..errors import ConflictError, NotFoundError, ValidationError
 from . import sources as sources_mod
 from . import stock as stock_mod
@@ -33,7 +34,8 @@ _SELECT = ("SELECT * FROM (SELECT r.id, r.number, r.name, r.display_name, r.type
            "r.price_cents_per_kg, r.price_changed_at, r.stock_g, r.stock_alert_g, r.datenlink_id, "
            "r.delivery_pack_g, r.delivery_pack_label, r.location1_id, r.location1_label, r.location2_id, "
            "r.location2_label, l1.name AS location1_name, l2.name AS location2_name, "
-           "r.is_deposit, r.register_no, r.stock_ref_id, r.piece_g, r.interim_stocktake, ref.number AS stock_ref_number, "
+           "r.is_deposit, r.register_no, r.stock_ref_id, r.piece_g, r.interim_stocktake, r.heat_capacity, "
+           "ref.number AS stock_ref_number, "
            "ref.name AS stock_ref_name, (SELECT a.name FROM sales_article a WHERE a.register_no = r.register_no) "
            "AS register_name, "
            "(SELECT count(*) FROM raw_material_barcode c WHERE c.raw_material_id = r.id) AS barcode_count, "
@@ -98,6 +100,8 @@ def _to_dict(row: sqlite3.Row) -> dict:
         "piece_g": row["piece_g"],
         "register_hint": "ohne Kassenartikel, nur Inventur" if row["type"] == "goods" and row["register_no"] is None
         else None,
+        # W-B (0.10.69): Wärmekapazität kJ/(kg·K); leer = Vorgabe nach Art
+        **heat_info(row["name"], row["type"], row["heat_capacity"]),
         "active_source": None if row["active_source_id"] is None else {
             "id": row["active_source_id"],
             "dealer_id": row["active_dealer_id"],
@@ -403,6 +407,23 @@ def _interim(data: dict) -> tuple[bool, int | None]:
     return True, 1 if data["interim_stocktake"] else 0
 
 
+def _heat(data: dict) -> tuple[bool, float | None]:
+    """Wärmekapazität (``heat_capacity``, kJ/(kg·K), W-B): fehlt = unverändert, leer = Vorgabe nach Art."""
+    if "heat_capacity" not in data:
+        return False, None
+    raw = data["heat_capacity"]
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return True, None
+    try:
+        value = float(str(raw).replace(",", "."))
+    except ValueError:
+        raise ValidationError("Wärmekapazität: bitte eine Zahl in kJ/(kg·K), z. B. 1,7.",
+                              field="heat_capacity") from None
+    if isinstance(raw, bool) or not 0.1 <= value <= 10:
+        raise ValidationError("Wärmekapazität: bitte eine Zahl von 0,1 bis 10 kJ/(kg·K).", field="heat_capacity")
+    return True, round(value, 3)
+
+
 def _alert(data: dict) -> tuple[bool, int | None]:
     """Meldewert aus der Eingabe (``stock_alert_kg``, VC03-b): (angegeben?, Gramm); leer = keiner."""
     if "stock_alert_kg" not in data:
@@ -483,6 +504,9 @@ def create_in_tx(conn: sqlite3.Connection, data: dict, source: str = "admin",
     interim_given, interim = _interim(data)
     if interim_given and interim:
         conn.execute("UPDATE raw_material SET interim_stocktake = 1 WHERE id = ?", (new_id,))
+    heat_given, heat = _heat(data)
+    if heat_given and heat is not None:
+        conn.execute("UPDATE raw_material SET heat_capacity = ? WHERE id = ?", (heat, new_id))
     _log(conn, "create", new_id, None, _snapshot(_fetch(conn, new_id)), source)
     return new_id
 
@@ -520,6 +544,9 @@ def update_in_tx(conn: sqlite3.Connection, raw_material_id: int, data: dict,
     interim_given, interim = _interim(data)
     if interim_given and interim != row["interim_stocktake"]:
         changes["interim_stocktake"] = interim
+    heat_given, heat = _heat(data)
+    if heat_given and heat != row["heat_capacity"]:
+        changes["heat_capacity"] = heat
     new_type = changes.get("type", row["type"])
     for c, v in _goods_fields(conn, data, new_type, row).items():
         if v != row[c]:

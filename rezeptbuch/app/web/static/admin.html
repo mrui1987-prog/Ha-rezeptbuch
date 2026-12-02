@@ -297,6 +297,9 @@
             <div><label for="f-alert">Meldewert in kg (optional)</label>
                  <input id="f-alert" inputmode="decimal" style="width:100%" placeholder="z. B. 25">
                  <div class="small">Den Bestand selbst im Reiter „Bestand“ buchen.</div></div>
+            <div class="no-aid"><label for="f-heat">Wärmekapazität kJ/(kg·K) (Teigtemperatur, optional)</label>
+                 <input id="f-heat" inputmode="decimal" style="width:100%">
+                 <div class="small" id="f-heat-hint">Leer = Vorgabe nach Art.</div></div>
             <div><label class="inline"><input id="f-interim" type="checkbox"> Zwischeninventur</label>
                  <div class="small">Kommt in jede Zwischeninventur (z. B. monatlich teure oder schnell drehende Artikel).</div></div>
           </div>
@@ -509,7 +512,7 @@
         <h2>Lagerorte</h2>
         <p class="small">Lagerorte zum Finden und für die Inventur (der Bestand bleibt eine Summe je Rohstoff). Code optional,
           z. B. ein ausgedruckter QR-Code am Regal. Zuordnen am Rohstoff (Grunddaten). <a href="../scannen">Zur Scan-Seite</a></p>
-        <div class="scroll"><table><thead><tr><th>Name</th><th>Code</th><th class="num">Rohstoffe</th><th>Aktionen</th></tr></thead>
+        <div class="scroll"><table><thead><tr><th>Name</th><th>Code</th><th class="num">Temperatur</th><th class="num">Rohstoffe</th><th>Aktionen</th></tr></thead>
           <tbody id="loc-rows"></tbody></table></div>
         <div class="toolbar">
           <input id="loc-name" maxlength="40" placeholder="Neuer Lagerort, z. B. Mehllager" aria-label="Name">
@@ -1419,6 +1422,10 @@ function fillForm() {
   $("f-register").value = item && item.register_no ? String(item.register_no) : "";
   $("f-deposit").checked = Boolean(item && item.is_deposit);
   $("f-interim").checked = Boolean(item && item.interim_stocktake);
+  // W-B: Wärmekapazität; leer = Vorgabe nach Art (z. B. Mehl 1,7)
+  $("f-heat").value = item && item.heat_capacity !== null && item.heat_capacity !== undefined ? String(item.heat_capacity).replace(".", ",") : "";
+  $("f-heat").placeholder = item && item.heat_default ? String(item.heat_default).replace(".", ",") : "";
+  $("f-heat-hint").textContent = item && item.heat_kind ? "Leer = Vorgabe „" + item.heat_kind + "“ " + String(item.heat_default).replace(".", ",") + "." : "Leer = Vorgabe nach Art.";
   $("f-register-hint").textContent = item && item.register_hint ? item.register_hint
     : item && item.register_name ? "Kasse: " + item.register_name
     : item && item.register_no ? "⚠ Kassennummer " + item.register_no + " steht nicht in der Artikelliste der Kasse." : "";
@@ -1490,6 +1497,7 @@ function formPayload() {
   // Mit aktiver Bezugsquelle gehört der Preis ihr (M04-14): Feld ist dann nur Anzeige und wird nicht geschickt
   if (!$("f-price").readOnly) payload.price_per_kg = emptyToNull($("f-price").value);
   payload.interim_stocktake = $("f-interim").checked;
+  if (!$("f-heat").closest(".no-aid").classList.contains("hidden")) payload.heat_capacity = $("f-heat").value;
   const number = emptyToNull($("f-number").value);
   if (number !== null) payload.number = number;
   if ($("f-type").value === "goods") {
@@ -2141,6 +2149,7 @@ async function loadLocationTable() {
     const tr = document.createElement("tr");
     cell(tr, l.name + (l.archived ? " (archiviert)" : ""));
     cell(tr, l.code_text || "");
+    cell(tr, l.temperature_c === null || l.temperature_c === undefined ? "Backstube" : String(l.temperature_c).replace(".", ",") + " °C", "num");
     cell(tr, String(l.materials), "num");
     const td = cell(tr, "");
     const mk = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", fn); td.appendChild(b); };
@@ -2154,12 +2163,19 @@ async function loadLocationTable() {
       if (code === null) return;
       try { await api("admin/storage-locations/" + l.id, { method: "PATCH", body: { code: code } }); loadLocationTable(); } catch (err) { handleError(err, "loc-msg"); }
     });
+    // W-B: feste Temperatur je Lagerort (Michael 01.12.2026, 22:12), leer = Backstube
+    mk("Temperatur", async () => {
+      const t = await askText("Feste Temperatur für „" + l.name + "“ in °C (leer = Backstube):",
+        l.temperature_c === null || l.temperature_c === undefined ? "" : String(l.temperature_c).replace(".", ","));
+      if (t === null) return;
+      try { await api("admin/storage-locations/" + l.id, { method: "PATCH", body: { temperature_c: t } }); loadLocationTable(); } catch (err) { handleError(err, "loc-msg"); }
+    });
     mk(l.archived ? "Wiederherstellen" : "Archivieren", async () => {
       try { await api("admin/storage-locations/" + l.id, { method: "PATCH", body: { archived: !l.archived } }); loadLocationTable(); } catch (err) { handleError(err, "loc-msg"); }
     });
     body.appendChild(tr);
   });
-  if (!list.length) { const tr = document.createElement("tr"); cell(tr, "Noch keine Lagerorte.").colSpan = 4; body.appendChild(tr); }
+  if (!list.length) { const tr = document.createElement("tr"); cell(tr, "Noch keine Lagerorte.").colSpan = 5; body.appendChild(tr); }
 }
 $("loc-archived").addEventListener("change", loadLocationTable);
 $("loc-add").addEventListener("click", async () => {

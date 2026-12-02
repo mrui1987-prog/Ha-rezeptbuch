@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.10.69 – Wasser-Add-on angebunden (W-B Teil 2): Wassertemperatur, Scherbeneis, Wasser-Knopf, Teigendtemperatur
+- Entscheidungen Michael 01.12.2026 (docs/konzept-wasser-anbindung.md 0, 3, 5). Migration 0019.
+- Ablauf-Seite: „Dosierwasser = Rohstoff …“ und „Scherbeneis = Rohstoff …“, Scherbeneis −5 °C, Ersatzwerte T_min/T_max 17/40 °C, Backstube 20 °C, Startwert ΔT_K 6 K; Tabelle der Teigendtemperaturen (Ausreißer markiert). Ohne Dosierwasser bleibt alles wie bisher.
+- Rohstoff: Wärmekapazität (leer = Vorgabe nach Art: Wasser 4,19 · Mehl 1,7 · Milch 3,9 · Eier 3,2 · Fett 2,0 · Zucker 1,25 · Salz 0,9 · Hefe 3,0 · Eis 2,1). Lagerort: feste Temperatur. Rezeptversion: Soll-Teigtemperatur und Startwert ΔT_K.
+- Teigstart: Lieferbereich vom Wasser-Add-on lesen, T_Wasser nach der Mischungsregel rechnen; zu kalt nötig → automatische Eiszeile direkt hinter dem Wasser, Wasser = L − Eis bei T_min; zu warm → Warnung, T_max. Auftrag `POST /api/auftrag` je Teig (id = Chargennummer, keine Dublette).
+- Station: Dosierwasser wird beim Wiegen übersprungen; Wasser-Knopf oben links (wartet/Platz, blinkt bei Start und Kaltwasser-Start, läuft ≈ Liter, Tippen im Lauf öffnet die Wasserstation mit STOPP); gemessene Menge wird Ist der Wasserzeile. Teig schließt erst nach dem Wasser ab, danach „Teigendtemperatur?“ (überspringbar) → ΔT_K gelernt (Mittel der letzten 5 je Rezept). Taste „Wasserstation“ in der unteren Leiste.
+- Teigabbruch verwirft den Auftrag (laufendes Wasser erst STOPP). Antwortet das Wasser-Add-on nicht, wird von Hand gewogen; gestopptes Wasser zählt als Teilmenge.
+- Neue Optionen `water_url`, `water_panel` (leer = automatisch). Neue Datei `ui/water.js`.
+
 ## 0.10.68 – Station: Übersicht aufgeräumt, keine Nummern mehr
 - Wunsch Michael 01.12.2026, 22:10: Nummern vor Rezepten und Artikeln konnten missverstanden werden, die Übersicht sollte übersichtlicher sein.
 - Station ohne Nummern: Kopf („Weckteig“), „Danach: …“, Abschlussbild, Chargen, Artikelliste und Produktionsliste zeigen nur noch Namen.

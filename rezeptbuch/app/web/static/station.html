@@ -151,6 +151,17 @@
     text-shadow: 0 2px 6px rgba(0, 0, 0, .55); pointer-events: none; }
   .xv-foot { grid-area: foot; display: flex; align-items: center; padding-left: .8vw; font-size: 2.6vh; color: #cfd6dd;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Wasser-Knopf (W-B, 0.10.69): oben links über Datum/Wetter, über allen Ansichten; blinkt bei „Start“ */
+  .water-knob { position: fixed; left: .8vw; top: 1vh; width: 23.4vw; min-height: 11vh; z-index: 35; font-size: 3vh; font-weight: 700;
+    border-radius: 12px; background: #1f5fa8; border: 2px solid #8fc0ff; color: #fff; padding: .6vh .8vw; line-height: 1.15; }
+  .water-knob.hidden { display: none; }
+  .water-knob.blink { animation: water-blink 1s steps(2, start) infinite; background: #0b7a2b; border-color: #7be08f; }
+  .water-knob.run { background: #1f5fa8; }
+  .water-knob.warn { background: #8a5a00; border-color: #ffd978; }
+  .water-knob.done { background: var(--ok); border-color: var(--ok); }
+  @keyframes water-blink { to { background: #3ddc5a; color: #10361a; } }
+  body.water-on #date, body.water-on #weather { visibility: hidden; }
+  body.water-on #compact .c-top { margin-left: 24.5vw; }
   #bottom { grid-area: bottom; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .6vw; padding: 1vh .8vw;
     background: #d5d9dd; }
   #bottom button { font-size: 3vh; font-weight: 600; }
@@ -309,6 +320,7 @@
   <button type="button" id="b-compact" class="hidden">Kompakt</button>
   <button type="button" id="b-batches">Chargen</button>
   <button type="button" id="b-planner" class="hidden">Planer</button>
+  <button type="button" id="b-water" class="hidden">Wasserstation</button>
   <button type="button" id="b-menu" class="keep">Menü 🔒</button>
 </footer>
 
@@ -326,6 +338,7 @@
 <script src="../ui/prodlist.js"></script>
 <script src="../ui/stationviews.js"></script>
 <script src="../ui/stockplan.js"></script>
+<script src="../ui/water.js"></script>
 <script>
 "use strict";
 (function () {
@@ -543,7 +556,10 @@
       if (S.mine && m.batch_id && (m.batch_id !== S.mine.id || m.position !== S.mine.current_position)) refresh();
       else if (prev && prev.container_step !== m.container_step) refresh();
       else update();
-    } else if (m.type === "batch") refresh();
+    } else if (m.type === "water") {
+      if (water.live(S.mine, m)) { const c = current(); if (c && c.kind === "water") render(); else water.paint(S.mine); }
+    }
+    else if (m.type === "batch") refresh();
     else if (m.type === "orders") loadStation().then(refresh);
   }
   function onLiveState(ok) {
@@ -556,6 +572,7 @@
   // ------------------------------------------------------------ Darstellung
   let lastKey = null, updater = null;
   function render() {
+    water.warning(S.mine);
     renderHead();
     renderBars();
     const built = buildView();
@@ -568,7 +585,7 @@
     }
     update();
   }
-  function update() { if (updater) updater(); minusUpdate(); renderButtons(); renderCompact(); renderViews(); }
+  function update() { if (updater) updater(); minusUpdate(); renderButtons(); renderCompact(); renderViews(); water.paint(S.mine); }
   // Striche länger als 1 s (Behälter weg) → Hinweis „Waage im Minus“ mit Taste „Nullen“ (Michael 28.11.2026, 04:32)
   let minusBox = null, invalidSince = null, minusTimer = null;
   function minusUpdate() {
@@ -738,6 +755,10 @@
     $("b-orders").classList.toggle("primary", S.view === "orders");
   }
 
+  // Wasser-Anbindung (W-B): Knopf, Wasserzeile, Teigendtemperatur (ui/water.js)
+  const water = RBWater.create({ st: ST, act: act, info: info, repaint: () => update(),
+    onSettings: (s) => { $("b-water").classList.toggle("hidden", !s.active); } });
+  $("b-water").addEventListener("click", () => water.openStation());
   const pre = RBPre.create({
     st: ST, today: today, info: info, act: act, refresh: refresh, busy: () => Boolean(S.mine), setLast: (id) => setLast(id),
     goTo: (v) => { S.view = v; render(); },
@@ -768,7 +789,9 @@
       const step = S.weigh && S.weigh.batch_id === b.id ? S.weigh.container_step : (b.scale && b.scale.container_step);
       if (step) return { key: "container|" + b.id + "|" + step, build: (m) => viewContainer(m, step) };
       const cur = current();
-      const curKey = cur ? [cur.position, cur.kind, cur.blocked, cur.units_acked].join(",") : "-";
+      const wo = b.water && b.water.order;
+      const curKey = cur ? [cur.position, cur.kind, cur.blocked, cur.units_acked,
+        cur.kind === "water" && wo ? [wo.zustand, wo.strang, wo.blockiert, wo.offline].join("/") : ""].join(",") : "-";
       if (S.view === "overview") return { key: "overview|" + b.id + "|" + b.progress.done + "|" + curKey, build: viewOverview };
       if (S.view === "note") return { key: "note|" + b.id, build: viewNote };
       return { key: "weigh|" + b.id + "|" + curKey + "|" + b.progress.done + "|" + b.container_g, build: viewWeigh };
@@ -822,6 +845,10 @@
 
     // aus Vorrat (L6, AV-5): Hinweis, wenn der Ansatz noch nicht fertig ist oder nicht reicht – keine Sperre
     if (cur.stock_hint) area.appendChild(el("div", cur.stock_hint, "hint yellow"));
+    // W-B: Wasserzeile kommt vom Wasser-Add-on; von Hand gewogen mit Temperatur-Hinweis
+    if (cur.kind === "water") { water.view(area, b, cur); return null; }
+    const wHint = water.handHint(b, cur);
+    if (wHint) area.appendChild(el("div", wHint, "hint yellow"));
     if (isHand() && cur.kind === "weigh") {
       // Betriebsart Handquittung (M09-15): Zutat von Hand abmessen, antippen = Ist gleich Soll
       area.appendChild(el("div", "Von Hand abmessen: " + g(cur.rest_target_g) + " (± " + g(cur.tolerance_g) + ")", "big-msg"));
@@ -1016,6 +1043,7 @@
 
   function viewDone(main) {
     const b = S.mine;
+    water.askTemp(b);                // W-B: „Teigendtemperatur?“ nach der letzten Zutat (überspringbar)
     main.appendChild(el("div", "Wiegevorgang abgeschlossen", "big-msg"));
     const text = [(b.recipe ? b.recipe.name : "") + " · Teig " + b.dough_index + " von " + b.dough_count + " · Charge " + b.batch_no,
       b.note ? "Hinweis: " + b.note.text : "", knead(b)].filter(Boolean).join("\n\n");

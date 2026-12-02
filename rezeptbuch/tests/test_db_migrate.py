@@ -46,6 +46,8 @@ EXPECTED_TABLES = {
     "stocktake", "stocktake_count", "stocktake_line",
     # Modul 03, Handelsware und Pfand H1 (0015)
     "sales_import", "sales_import_line",
+    # Wasser-Anbindung W-B Teil 2 (0019)
+    "water_order", "dough_temperature",
 }
 
 

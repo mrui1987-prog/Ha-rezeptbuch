@@ -25,6 +25,7 @@ from ..errors import ConflictError, NotFoundError, ValidationError
 from ..raw_materials.models import normalize_text, tolerance_display
 from ..text_rules import check_no_formula_start
 from .models import (
+    KEEP,
     MAX_NAME,
     VERSION_MODES,
     validate_batch_sizes,
@@ -60,6 +61,7 @@ _RECIPE_SELECT = (
     "SELECT r.id, r.number, r.group_id, r.current_version_id, r.locked, r.archived, r.created_at, "
     "       r.revision, r.internal_note, r.preproduce, r.weigh_surcharge_tenths, r.from_stock, r.stock_tolerance_g, "
     "       v.version_no, v.name, v.knead_slow_min, v.knead_fast_min, v.note, v.note_display, "
+    "       v.dough_temp_c, v.knead_rise_k, "
     "       v.created_at AS version_created_at, v.frozen_at, g.name AS group_name "
     "FROM recipe r "
     "LEFT JOIN recipe_version v ON v.id = r.current_version_id "
@@ -374,6 +376,8 @@ def _version_view(conn, recipe_id: int, version_row) -> dict:
         "knead_slow_min": version_row["knead_slow_min"],
         "knead_fast_min": version_row["knead_fast_min"],
         "knead": knead_text(version_row["knead_slow_min"], version_row["knead_fast_min"]),
+        "dough_temp_c": version_row["dough_temp_c"],
+        "knead_rise_k": version_row["knead_rise_k"],
         "note": version_row["note"],
         "note_display": version_row["note_display"],
         "created_at": version_row["created_at"],
@@ -659,6 +663,8 @@ def _content(clean: dict) -> dict:
         "name": clean["name"],
         "knead_slow_min": clean["knead_slow_min"],
         "knead_fast_min": clean["knead_fast_min"],
+        "dough_temp_c": None if clean.get("dough_temp_c", KEEP) is KEEP else clean["dough_temp_c"],
+        "knead_rise_k": None if clean.get("knead_rise_k", KEEP) is KEEP else clean["knead_rise_k"],
         "note": clean["note"],
         "note_display": clean["note_display"],
         "steps": list(clean["steps"]),
@@ -677,6 +683,8 @@ def _stored_content(conn, version_id: int) -> dict:
         "name": version["name"],
         "knead_slow_min": version["knead_slow_min"],
         "knead_fast_min": version["knead_fast_min"],
+        "dough_temp_c": version["dough_temp_c"],
+        "knead_rise_k": version["knead_rise_k"],
         "note": version["note"],
         "note_display": version["note_display"],
         "steps": [s["name"] for s in _steps(conn, version_id)],
@@ -710,10 +718,10 @@ def _write_content(conn, version_id: int, content: dict) -> None:
 
 def _insert_version(conn, recipe_id: int, version_no: int, content: dict) -> int:
     version_id = conn.execute(
-        "INSERT INTO recipe_version (recipe_id, version_no, name, knead_slow_min, knead_fast_min, note, note_display) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO recipe_version (recipe_id, version_no, name, knead_slow_min, knead_fast_min, note, note_display, "
+        "dough_temp_c, knead_rise_k) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (recipe_id, version_no, content["name"], content["knead_slow_min"], content["knead_fast_min"],
-         content["note"], content["note_display"])).lastrowid
+         content["note"], content["note_display"], content.get("dough_temp_c"), content.get("knead_rise_k"))).lastrowid
     _write_content(conn, version_id, content)
     return version_id
 
@@ -722,10 +730,10 @@ def _overwrite_version(conn, version_id: int, content: dict) -> None:
     conn.execute("DELETE FROM recipe_item WHERE recipe_version_id = ?", (version_id,))
     conn.execute("DELETE FROM recipe_version_step WHERE recipe_version_id = ?", (version_id,))
     conn.execute(
-        "UPDATE recipe_version SET name = ?, knead_slow_min = ?, knead_fast_min = ?, note = ?, note_display = ? "
-        "WHERE id = ?",
+        "UPDATE recipe_version SET name = ?, knead_slow_min = ?, knead_fast_min = ?, note = ?, note_display = ?, "
+        "dough_temp_c = ?, knead_rise_k = ? WHERE id = ?",
         (content["name"], content["knead_slow_min"], content["knead_fast_min"], content["note"],
-         content["note_display"], version_id))
+         content["note_display"], content.get("dough_temp_c"), content.get("knead_rise_k"), version_id))
     _write_content(conn, version_id, content)
 
 
@@ -804,6 +812,9 @@ def save_in_tx(conn: sqlite3.Connection, recipe_id: int, data: dict, *, revision
     version_id = row["current_version_id"]
     current_items = _current_rows(conn, version_id)
     stored = _stored_content(conn, version_id)
+    for key in ("dough_temp_c", "knead_rise_k"):          # nicht mitgeschickt: Wert der Version behalten (W-B)
+        if clean[key] is KEEP:
+            clean[key] = stored[key]
 
     # Rezeptfelder (erzeugen nie eine Version)
     header_old, header_new = {}, {}

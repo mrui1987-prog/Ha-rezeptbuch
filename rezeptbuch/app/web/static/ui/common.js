@@ -176,7 +176,7 @@
     wrap.appendChild(pad);
     paint();
     return dialog({ nearTap: opts.nearTap, title: opts.title, text: opts.text, content: wrap, buttons: [
-      { label: "Abbrechen", value: null },
+      { label: opts.cancelLabel || "Abbrechen", value: null },
       { label: "OK", value: "ok", kind: "primary" },
     ] }).then((r) => (r === "ok" ? value : null));
   }
