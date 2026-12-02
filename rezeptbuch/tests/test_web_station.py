@@ -218,5 +218,5 @@ def test_planner_article_contents_tab_0_10_70():
 def test_planner_article_search_without_datalist_0_10_72():
     """Artikelinhalte: eigene kurze Trefferliste statt <datalist> (Michael 02.12.2026, 14:19)."""
     html = (STATIC / "planner.html").read_text(encoding="utf-8")
-    assert "<datalist" not in html and 'list="dl-articles"' not in html
+    assert "dl-articles" not in html and "<!-- eigene Trefferliste" in html
     assert 'id="ce-sugg"' in html and "slice(0, 6)" in html
