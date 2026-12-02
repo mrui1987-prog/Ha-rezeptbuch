@@ -7,6 +7,7 @@ nennt die Station. Nach jeder Änderung geht eine Nachricht über den Live-Kanal
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 
 from fastapi import APIRouter, Body, Depends, Request, Response
@@ -16,6 +17,8 @@ from ..deps import get_db
 from . import batches, modes, orders, prodlist
 from .runner import ProductionRunner
 from .settings import describe_settings, save_settings
+from ..water import router as water_router
+from ..water import service as water_service
 
 router = APIRouter(prefix="/api/v1", tags=["Wiegeablauf"])
 
@@ -128,8 +131,20 @@ def _runner_for(db: sqlite3.Connection, runner: ProductionRunner, payload) -> Pr
 @router.post("/orders/{order_id}/start", status_code=201)
 def start(order_id: int, request: Request, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
     runner = get_runner(request)
-    return _batch_event(runner, batches.start_dough(db, order_id, payload, _runner_for(db, runner, payload)),
-                        "started")
+    data = batches.start_dough(db, order_id, payload, _runner_for(db, runner, payload))
+    # W-B: Wassertemperatur rechnen, Eiszeile, Wasserauftrag – ein Fehler hier stoppt den Teig nie
+    link = water_router.get_water(request)
+    try:
+        name = db.execute("SELECT name FROM station WHERE id = ?", (data["owner_station"],)).fetchone()
+        setup = water_service.setup_batch(db, data["id"], link.client, station_name=name["name"] if name else None)
+    except Exception:  # noqa: BLE001 – ohne Wasser-Anbindung wird gewogen wie bisher
+        logging.getLogger("rezeptbuch.water").exception("Wasser beim Teigstart nicht eingerichtet")
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        setup = None
+    if setup is not None:
+        data = batches.get_batch(db, data["id"], _runner_for(db, runner, payload))
+    return _batch_event(runner, water_router.attach(db, link, data), "started")
 
 
 @router.post("/calculation/stock")
@@ -162,7 +177,8 @@ def list_batches(station: int | None = None, db: sqlite3.Connection = Depends(ge
 
 @router.get("/batches/{batch_id}")
 def get_batch(batch_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
-    return batches.get_batch(db, batch_id, get_runner(request))
+    return water_router.attach(db, water_router.get_water(request),
+                               batches.get_batch(db, batch_id, get_runner(request)))
 
 
 def _action(name: str, func, event: str, **kw):
@@ -187,9 +203,20 @@ _action("tare", batches.tare, "tared")
 _action("pause", batches.pause, "paused")
 _action("hand-scale", batches.pause, "paused", reason="hand_scale")
 _action("resume", batches.resume, "resumed")
-_action("cancel", batches.cancel, "cancelled")
 _action("finish", batches.finish, "finished")
 _action("container", batches.container, "container")
+
+
+@router.post("/batches/{batch_id}/cancel")
+def cancel(batch_id: int, request: Request, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
+    """Teigabbruch; mit Wasser (W-B): laufendes Wasser erst STOPP, danach wird der Auftrag verworfen."""
+    runner = get_runner(request)
+    water_service.check_cancel(db, batch_id)
+    data = batches.cancel(db, batch_id, payload, _runner_for(db, runner, payload))
+    link = water_router.get_water(request)
+    water_service.discard(db, batch_id, link.client)
+    link.forget(batch_id)
+    return _batch_event(runner, data, "cancelled")
 
 
 # -- Station: Waage im Ablauf und Handbetrieb (Abschnitt 9) ------------------------------------

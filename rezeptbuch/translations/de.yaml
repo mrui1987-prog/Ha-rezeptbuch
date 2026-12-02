@@ -14,3 +14,9 @@ configuration:
   reader_url:
     name: Adresse Belegleser (Add-on 3)
     description: Nur nötig, wenn der Belegleser nicht automatisch gefunden wird, z. B. http://ebca0349-rezeptbuch-leser:8100. Leer lassen = automatisch.
+  water_url:
+    name: Adresse Wasser-Add-on (Add-on 4)
+    description: Nur nötig, wenn das Wasser-Add-on nicht automatisch gefunden wird, z. B. http://ebca0349-rezeptbuch-wasser:8101. Leer lassen = automatisch.
+  water_panel:
+    name: Seite der Wasserstation
+    description: Pfad der Wasserstation in Home Assistant für die Taste „Wasserstation“, z. B. /hassio/ingress/ebca0349_rezeptbuch_wasser. Leer lassen = automatisch.

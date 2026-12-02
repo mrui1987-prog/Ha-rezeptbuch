@@ -38,6 +38,8 @@ from .raw_materials.router import router as raw_materials_router
 from .recipes.router import router as recipes_router
 from .scales.router import router as scales_router
 from .stocktake.router import router as stocktake_router
+from .water.link import WaterLink
+from .water.router import router as water_router
 from .scales.service import ScaleService
 from .settings import admin_pin_off, admin_timeout_minutes, load_options
 from .web.router import router as web_router, start_page
@@ -74,7 +76,11 @@ async def lifespan(app: FastAPI):
     # Wiegeablauf (Modul 09): Waage über den Mittelsmann, Hintergrund für Auto-Quittung & Co. (Teil C2)
     app.state.production = ProductionRunner(app.state.scales.hub)
     await app.state.production.start(app.state.db_path)
+    # Wasser-Anbindung (W-B): Aufträge jede Sekunde abfragen, solange welche offen sind
+    app.state.water = WaterLink(broadcast=app.state.production.broadcast)
+    await app.state.water.start(app.state.db_path)
     yield
+    await app.state.water.stop()
     await app.state.production.stop()
     await app.state.scales.stop()
     if app.state.db is not None:
@@ -113,6 +119,7 @@ app.include_router(exports_router)      # vor recipes_router: /admin/recipes/exp
 app.include_router(recipes_router)
 app.include_router(calculation_router)
 app.include_router(scales_router)
+app.include_router(water_router)           # vor production_router: /batches/{id}/water
 app.include_router(production_router)
 app.include_router(display_router)
 app.include_router(web_router)

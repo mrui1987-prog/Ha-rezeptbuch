@@ -279,7 +279,7 @@ def delete_code(conn: sqlite3.Connection, barcode_id: int) -> None:
 # -- Lagerorte (M03-25, H-C) -----------------------------------------------------------
 
 def list_locations(conn: sqlite3.Connection, include_archived: bool = False) -> list[dict]:
-    sql = ("SELECT l.id, l.name, l.code, l.sort, l.archived, (SELECT count(*) FROM raw_material r WHERE r.archived = 0 "
+    sql = ("SELECT l.id, l.name, l.code, l.sort, l.archived, l.temperature_c, (SELECT count(*) FROM raw_material r WHERE r.archived = 0 "
            "AND (r.location1_id = l.id OR r.location2_id = l.id)) AS materials FROM storage_location l"
            + ("" if include_archived else " WHERE l.archived = 0") + " ORDER BY l.sort, l.name")
     return [dict(r, archived=bool(r["archived"]),
@@ -305,6 +305,19 @@ def _location_values(conn, payload: dict, current: dict | None) -> dict:
         out["sort"] = payload["sort"]
     if "archived" in payload:
         out["archived"] = 1 if payload["archived"] is True else 0
+    if "temperature_c" in payload:
+        # W-B: feste Temperatur je Lagerort (Michael 01.12.2026, 22:12), leer = Backstube
+        raw = payload["temperature_c"]
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            out["temperature_c"] = None
+        else:
+            try:
+                value = float(str(raw).replace(",", "."))
+            except ValueError:
+                value = None
+            if isinstance(raw, bool) or value is None or not -40 <= value <= 60:
+                raise ValidationError("Temperatur des Lagerorts: Zahl von −40 bis 60 °C.", field="temperature_c")
+            out["temperature_c"] = round(value, 1)
     return out
 
 

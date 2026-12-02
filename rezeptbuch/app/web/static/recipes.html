@@ -165,6 +165,12 @@
             <input id="f-knead-slow" inputmode="numeric" class="w-num" aria-label="Knetzeit langsam"> +
             <input id="f-knead-fast" inputmode="numeric" class="w-num" aria-label="Knetzeit schnell">
           </div></div>
+        <!-- W-B (0.10.69): Soll-Teigtemperatur und Startwert ΔT_K an der Version; leer = Wasser wird gewogen wie bisher -->
+        <div><label for="f-dough-temp">Soll-Teigtemperatur °C (optional)</label>
+          <input id="f-dough-temp" inputmode="decimal" class="w-num" placeholder="z. B. 26"></div>
+        <div><label for="f-knead-rise">Knet-Erwärmung ΔT_K Startwert K (optional)</label>
+          <input id="f-knead-rise" inputmode="decimal" class="w-num" placeholder="Einstellung">
+          <div class="small">Wird aus den gemessenen Teigendtemperaturen gelernt.</div></div>
       </div>
       <label for="f-note">Hinweistext (optional)</label>
       <textarea id="f-note" rows="3" maxlength="2000" style="width:100%"></textarea>
@@ -778,6 +784,7 @@ function fromServer(r) {
   return {
     id: r.id, revision: r.revision, number: r.number, numberLocked: r.number_locked,
     name: r.name, group_id: r.group_id, knead_slow_min: r.knead_slow_min, knead_fast_min: r.knead_fast_min,
+    dough_temp_c: r.dough_temp_c, knead_rise_k: r.knead_rise_k,
     note: r.note || "", note_display: r.note_display, internal_note: r.internal_note || "",
     steps: r.steps.map((s) => ({ name: s.name })),
     items: r.items.map((i) => ({
@@ -798,7 +805,8 @@ function fromServer(r) {
 
 function emptyRecipe(number) {
   return { id: null, revision: null, number: number, numberLocked: false, name: "", group_id: null,
-           knead_slow_min: null, knead_fast_min: null, note: "", note_display: "end", internal_note: "",
+           knead_slow_min: null, knead_fast_min: null, dough_temp_c: null, knead_rise_k: null,
+           note: "", note_display: "end", internal_note: "",
            steps: [], items: [], pieces: [], batches: [] };
 }
 
@@ -846,6 +854,9 @@ function renderEditor() {
   sel.value = rec.group_id ? String(rec.group_id) : "";
   $("f-knead-slow").value = rec.knead_slow_min === null || rec.knead_slow_min === undefined ? "" : String(rec.knead_slow_min);
   $("f-knead-fast").value = rec.knead_fast_min === null || rec.knead_fast_min === undefined ? "" : String(rec.knead_fast_min);
+  const decText = (v) => v === null || v === undefined || v === "" ? "" : String(v).replace(".", ",");
+  $("f-dough-temp").value = decText(rec.dough_temp_c);
+  $("f-knead-rise").value = decText(rec.knead_rise_k);
   $("f-note").value = rec.note;
   $("f-note-display").value = rec.note_display;
   $("f-internal-note").value = rec.internal_note;
@@ -1105,6 +1116,8 @@ function renderSums() {
 });
 $("f-knead-slow").addEventListener("input", () => { rec.knead_slow_min = $("f-knead-slow").value; markDirty(); });
 $("f-knead-fast").addEventListener("input", () => { rec.knead_fast_min = $("f-knead-fast").value; markDirty(); });
+$("f-dough-temp").addEventListener("input", () => { rec.dough_temp_c = $("f-dough-temp").value; markDirty(); });
+$("f-knead-rise").addEventListener("input", () => { rec.knead_rise_k = $("f-knead-rise").value; markDirty(); });
 $("f-group").addEventListener("change", () => { rec.group_id = $("f-group").value ? Number($("f-group").value) : null; markDirty(); });
 $("f-note-display").addEventListener("change", () => { rec.note_display = $("f-note-display").value; markDirty(); });
 
@@ -1126,6 +1139,8 @@ function payload() {
     group_id: rec.group_id,
     knead_slow_min: blankToNull(rec.knead_slow_min),
     knead_fast_min: blankToNull(rec.knead_fast_min),
+    dough_temp_c: blankToNull(rec.dough_temp_c),
+    knead_rise_k: blankToNull(rec.knead_rise_k),
     note: rec.note,
     note_display: rec.note_display,
     internal_note: rec.internal_note,

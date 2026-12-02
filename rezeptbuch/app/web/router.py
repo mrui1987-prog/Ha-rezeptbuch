@@ -36,7 +36,8 @@ UI_FILES = {"common.css": "text/css; charset=utf-8", "common.js": "text/javascri
             "stockplan.js": "text/javascript; charset=utf-8",
             "admin.css": "text/css; charset=utf-8",
             "admin.js": "text/javascript; charset=utf-8",
-            "stationviews.js": "text/javascript; charset=utf-8"}
+            "stationviews.js": "text/javascript; charset=utf-8",
+            "water.js": "text/javascript; charset=utf-8"}
 STATIONS = (1, 2)
 
 router = APIRouter(include_in_schema=False)

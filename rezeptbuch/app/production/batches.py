@@ -30,6 +30,7 @@ ITEM_COLUMNS = ("position", "recipe_item_id", "item_type", "raw_material_id", "r
                 "units_target", "rest_target_g", "stock_recipe_id")
 
 QUIT_TEXT = "Handquittung"       # Protokolltext der Betriebsart „Handquittung“ (M09-15)
+WATER_NOTE = "Wasser-Add-on"     # Protokolltext: Ist der Wasserzeile vom Wasser-Add-on (W-B)
 
 ACK_TEXT = {
     "auto_stable": "automatisch (stabil)",
@@ -38,6 +39,7 @@ ACK_TEXT = {
     "hand": "Handzugabe",
     "sub_checked": "abgehakt",
     "sub_done": "Unterrezept gewogen",
+    "water": "Wasser-Add-on",
     "skipped": "weggelassen",
 }
 
@@ -64,7 +66,10 @@ def _item_rows(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
         "       (SELECT COALESCE(SUM(e.weight_g), 0) FROM weighing_event e WHERE e.batch_item_id = bi.id "
         "               AND e.event_type = 'partial') AS partial_g, "
         "       (SELECT e.note FROM weighing_event e WHERE e.batch_item_id = bi.id AND e.event_type = 'hand' "
-        "               ORDER BY e.id DESC LIMIT 1) AS hand_note "
+        "               ORDER BY e.id DESC LIMIT 1) AS hand_note, "
+        # W-B: Zeile kommt vom Wasser-Add-on, solange der Wasserauftrag offen ist (Konzept 3.5)
+        "       EXISTS (SELECT 1 FROM water_order w WHERE w.batch_id = bi.batch_id AND w.state = 'open' "
+        "               AND (',' || w.positions || ',') LIKE ('%,' || bi.position || ',%')) AS water_dosed "
         "FROM batch_item bi "
         "LEFT JOIN raw_material rm ON rm.id = bi.raw_material_id "
         "LEFT JOIN production_order so ON so.id = bi.sub_order_id "
@@ -72,14 +77,17 @@ def _item_rows(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
         "LEFT JOIN recipe_version sv ON sv.id = COALESCE(so.recipe_version_id, sr.current_version_id) "
         "LEFT JOIN recipe str ON str.id = bi.stock_recipe_id "
         "LEFT JOIN recipe_version stv ON stv.id = str.current_version_id "
-        "WHERE bi.batch_id = ? ORDER BY bi.position", (batch_id,)).fetchall()
+        "WHERE bi.batch_id = ? ORDER BY COALESCE(bi.sort_key, bi.position), bi.position", (batch_id,)).fetchall()
 
 
 def item_kind(item) -> str:
     """Art der Zutat (Abschnitt 5): sub_recipe, hand_need (Soll 0 g), units (erst ganze Einheiten),
     hand_target (Toleranz 0 g: nur quittieren, Ist = Soll) oder weigh.
 
-    Zeilen „aus Vorrat“ (``stock_recipe_id``) werden gewogen wie ein Rohstoff (docs/aus-vorrat.md AV-C)."""
+    Zeilen „aus Vorrat“ (``stock_recipe_id``) werden gewogen wie ein Rohstoff (docs/aus-vorrat.md AV-C).
+    ``water``: Dosierwasser mit offenem Wasserauftrag – erledigt der Wasser-Knopf, nicht die Waage (W-B)."""
+    if item["water_dosed"]:
+        return "water"
     if item["stock_recipe_id"] is not None:
         return "hand_target" if item["tolerance_g"] == 0 else "weigh"
     if item["item_type"] == "sub_recipe":
@@ -124,6 +132,7 @@ def _item_dict(item) -> dict:
         "actual_g": item["actual_g"],
         "ack_type": item["ack_type"],
         "ack_text": QUIT_TEXT if item["ack_type"] == "hand" and item["hand_note"] == QUIT_TEXT
+        else ACK_TEXT["water"] if item["ack_type"] == "hand" and (item["hand_note"] or "").startswith(WATER_NOTE)
         else ACK_TEXT.get(item["ack_type"]),
         "acknowledged_at": item["acknowledged_at"],
         "station_id": item["station_id"],
@@ -264,12 +273,20 @@ def _next_position(conn: sqlite3.Connection, batch_id: int, after: int | None = 
     Ende wieder vorn – so kommt eine übersprungene Zutat zum Schluss wieder dran (Michael
     19.11.2026, 21:18). Im normalen Ablauf von oben nach unten ändert das nichts.
     """
-    open_items = [i for i in _item_rows(conn, batch_id) if i["ack_type"] is None]
+    rows = _item_rows(conn, batch_id)
+    open_items = [i for i in rows if i["ack_type"] is None]
     if after is not None:
-        open_items = ([i for i in open_items if i["position"] > after]
-                      + [i for i in open_items if i["position"] <= after])
+        # Reihenfolge nach sort_key (Eiszeile direkt hinter dem Wasser, W-B)
+        key = {i["position"]: (i["sort_key"] if i["sort_key"] is not None else i["position"]) for i in rows}
+        mark = key.get(after, after)
+        open_items = ([i for i in open_items if key[i["position"]] > mark]
+                      + [i for i in open_items if key[i["position"]] <= mark])
     for item in open_items:
-        if not _blocked(item):
+        if not _blocked(item) and not item["water_dosed"]:
+            return item["position"]
+    # W-B: Dosierwasser wird beim Wiegen übersprungen und kommt erst dran, wenn sonst nichts mehr offen ist
+    for item in open_items:
+        if item["water_dosed"]:
             return item["position"]
     return open_items[0]["position"] if open_items else None
 
@@ -449,6 +466,11 @@ def select_item(conn, batch_id: int, payload, runner=None) -> dict:
     return get_batch(conn, batch_id, runner)
 
 
+def _refuse_water(item) -> None:
+    if item["water_dosed"]:
+        raise ConflictError("Das Wasser kommt vom Wasser-Add-on – bitte über den Wasser-Knopf.", code="water_dosed")
+
+
 def _refuse_flow(runner, station: int) -> None:
     if runner is not None and runner.flow(station) is not None:
         raise ConflictError("Erst den Behälter-Schritt abschließen.", code="container_busy")
@@ -468,6 +490,7 @@ def _weigh_ack(conn, batch_id: int, station: int, payload, runner: ProductionRun
     _require_running_at(row, station)
     item = _open_item(conn, batch_id, payload, row["current_position"])
     kind = item_kind(item)
+    _refuse_water(item)
     if kind != "weigh":
         raise ConflictError("Diese Zutat wird nicht gewogen.", code="not_weighable", kind=kind)
     _refuse_busy(runner, station)
@@ -532,6 +555,7 @@ def ack_hand(conn, batch_id: int, payload, runner=None, *, now: str | None = Non
     _require_running_at(row, station)
     _refuse_flow(runner, station)
     item = _open_item(conn, batch_id, payload, row["current_position"])
+    _refuse_water(item)
     kind = item_kind(item)
     if kind not in ("hand_need", "hand_target"):
         raise ConflictError("Diese Zutat ist keine Handzugabe.", code="not_hand", kind=kind)
@@ -556,6 +580,7 @@ def quit_item(conn, batch_id: int, payload, runner=None, *, now: str | None = No
         raise ConflictError("Diese Station wiegt – Handquittung geht nur in der Betriebsart „Handquittung“.",
                             code="not_hand_mode")
     item = _open_item(conn, batch_id, payload, row["current_position"])
+    _refuse_water(item)
     if item["item_type"] == "sub_recipe" and item["stock_recipe_id"] is None:
         raise ConflictError("Unterrezept bitte mit „Unterrezept gewogen/abhaken“ quittieren.", code="is_sub_recipe")
     actual = None if item["target_g"] == 0 else item["target_g"]
@@ -592,6 +617,7 @@ def skip_item(conn, batch_id: int, payload, runner=None, *, now: str | None = No
     _require_running_at(row, station)
     _refuse_flow(runner, station)
     item = _open_item(conn, batch_id, payload, row["current_position"])
+    _refuse_water(item)
     require_confirm(payload, f"{_item_dict(item)['name'] or 'Zeile ' + str(item['position'])} weglassen? "
                              "Die Zutat wird in diesem Teig nicht mehr abgefragt und als „weggelassen“ protokolliert.")
     with transaction(conn):

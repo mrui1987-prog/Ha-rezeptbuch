@@ -142,6 +142,25 @@ def _item(raw, index: int, step_count: int) -> dict:
     }
 
 
+KEEP = object()     # Feld nicht mitgeschickt: gespeicherten Wert behalten (W-B, ältere Aufrufer kennen es nicht)
+
+
+def _decimal(data: dict, key: str, label: str, low: float, high: float, unit: str):
+    """Kommazahl (W-B: Soll-Teigtemperatur, ΔT_K); fehlt = KEEP, leer = None."""
+    if key not in data:
+        return KEEP
+    raw = data[key]
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    try:
+        value = float(str(raw).replace(",", "."))
+    except ValueError:
+        value = None
+    if isinstance(raw, bool) or value is None or not low <= value <= high:
+        raise ValidationError(f"{label}: bitte eine Zahl von {low:g} bis {high:g} {unit}.", field=key)
+    return round(value, 1)
+
+
 def validate_recipe(data: dict) -> dict:
     """Prüft Kopf, Schritte und Zeilen eines Rezepts (R05-1 bis R05-13).
 
@@ -158,6 +177,9 @@ def validate_recipe(data: dict) -> dict:
                               maximum=MAX_KNEAD_MIN)
     knead_fast = whole_number(data.get("knead_fast_min"), "knead_fast_min", "Knetzeit schnell",
                               maximum=MAX_KNEAD_MIN)
+
+    dough_temp = _decimal(data, "dough_temp_c", "Soll-Teigtemperatur", 5, 45, "°C")
+    knead_rise = _decimal(data, "knead_rise_k", "Knet-Erwärmung ΔT_K", -10, 30, "K")
 
     note_raw = data.get("note")
     if note_raw is not None and not isinstance(note_raw, str):
@@ -200,6 +222,8 @@ def validate_recipe(data: dict) -> dict:
         "group_id": group_id,
         "knead_slow_min": knead_slow,
         "knead_fast_min": knead_fast,
+        "dough_temp_c": dough_temp,
+        "knead_rise_k": knead_rise,
         "note": note or None,
         "note_display": note_display,
         "internal_note": internal_note or None,

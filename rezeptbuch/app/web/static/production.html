@@ -116,6 +116,25 @@
     <button type="button" id="settings-save">Einstellungen speichern</button>
     <span class="small">Ändern mit Admin-Anmeldung (PIN).</span>
   </div>
+
+  <!-- W-B (0.10.69): Anbindung Wasser-Add-on, docs/konzept-wasser-anbindung.md 3.2 -->
+  <h2>Wasser und Teigtemperatur</h2>
+  <div class="card">
+    <p class="small">Nur die Zeilen des Rohstoffs „Dosierwasser“ gehen an das Wasser-Add-on; alles andere wird gewogen.
+      Ohne Dosierwasser bleibt alles wie bisher. Gerechnet wird nur bei Rezepten mit Soll-Teigtemperatur.
+      Temperaturen der Zutaten: Lagerort (Rohstoffe → Lagerorte), sonst Backstube.</p>
+    <table><tbody id="w-settings"></tbody></table>
+    <button type="button" id="w-save">Wasser-Einstellungen speichern</button>
+    <span class="small" id="w-panel"></span>
+  </div>
+  <h2>Teigendtemperaturen</h2>
+  <div class="card">
+    <p class="small">ΔT_K = Teigendtemperatur − Mischtemperatur aus den Ist-Werten; je Rezept zählt das Mittel der letzten 5.
+      ⚠ = mehr als 3 K vom Mittel der übrigen (Ausreißer, nur Hinweis).</p>
+    <div style="overflow:auto"><table><thead><tr><th>Charge</th><th>Rezept</th><th class="num">Soll</th><th class="num">ΔT_K</th>
+      <th class="num">Wasser</th><th class="num">Eis</th><th class="num">erwartet</th><th class="num">gemessen</th>
+      <th class="num">gelernt</th></tr></thead><tbody id="w-temps"></tbody></table></div>
+  </div>
 </main>
 
 <script>
@@ -555,6 +574,78 @@ $("settings-save").addEventListener("click", async () => {
   }
 });
 
+// ---------------------------------------------------------------- Wasser und Teigtemperatur (W-B)
+
+const dec = (v, unit) => v === null || v === undefined ? "–" : String(Math.round(v * 10) / 10).replace(".", ",") + (unit ? " " + unit : "");
+async function loadWater() {
+  try {
+    const [data, raws] = await Promise.all([api("water-settings"), api("raw-materials")]);
+    const body = $("w-settings");
+    body.textContent = "";
+    const list = (raws.items || raws.raw_materials || raws || []).filter((r) => r.type === "standard" || r.type === "flour");
+    data.materials.forEach((m) => {
+      const tr = el("tr");
+      tr.appendChild(el("td", m.label));
+      const td = el("td");
+      const sel = el("select");
+      sel.dataset.key = m.key;
+      sel.appendChild(el("option", "– keiner –"));
+      sel.options[0].value = "";
+      list.forEach((r) => { const o = el("option", r.number + " " + r.name); o.value = String(r.id); sel.appendChild(o); });
+      sel.value = m.raw_material ? String(m.raw_material.id) : "";
+      td.appendChild(sel);
+      tr.appendChild(td);
+      tr.appendChild(el("td", "", "small"));
+      body.appendChild(tr);
+    });
+    data.numbers.forEach((n) => {
+      const tr = el("tr");
+      tr.appendChild(el("td", n.label));
+      const td = el("td", "", "num");
+      const inp = el("input");
+      inp.size = 6; inp.value = String(n.value).replace(".", ","); inp.dataset.key = n.key; inp.inputMode = "decimal";
+      td.appendChild(inp); td.appendChild(el("span", " " + n.unit));
+      tr.appendChild(td);
+      tr.appendChild(el("td", String(n.min).replace(".", ",") + " bis " + String(n.max).replace(".", ",") + " " + n.unit +
+        " (Start " + String(n.default).replace(".", ",") + ")", "small"));
+      body.appendChild(tr);
+    });
+    $("w-panel").textContent = "Wasserstation: " + data.panel;
+  } catch (err) { showMsg(err.message); }
+  try {
+    const rows = (await api("admin/dough-temperatures")).rows;
+    const body = $("w-temps");
+    body.textContent = "";
+    rows.forEach((r) => {
+      const tr = el("tr");
+      tr.appendChild(el("td", r.batch_no + (r.dough_index > 1 ? " · Teig " + r.dough_index : "")));
+      tr.appendChild(el("td", r.recipe_name + (r.warning ? " ⚠ " + r.warning : "")));
+      tr.appendChild(el("td", dec(r.target_c, "°C"), "num"));
+      tr.appendChild(el("td", dec(r.knead_k, "K"), "num"));
+      tr.appendChild(el("td", (r.water_l ? dec(r.water_l, "l") + " · " : "") + dec(r.water_temp_c, "°C"), "num"));
+      tr.appendChild(el("td", r.ice_g ? r.ice_g + " g" : "–", "num"));
+      tr.appendChild(el("td", dec(r.expected_c, "°C"), "num"));
+      tr.appendChild(el("td", r.skipped ? "übersprungen" : dec(r.end_temp_c, "°C"), "num"));
+      tr.appendChild(el("td", (r.outlier ? "⚠ " : "") + dec(r.learned_k, "K"), "num"));
+      body.appendChild(tr);
+    });
+    if (!rows.length) { const tr = el("tr"); const td = el("td", "Noch keine Teige mit Temperaturrechnung."); td.colSpan = 9; tr.appendChild(td); body.appendChild(tr); }
+  } catch (err) { if (err.status !== 401) showMsg(err.message); }
+}
+$("w-save").addEventListener("click", async () => {
+  const data = {};
+  document.querySelectorAll("#w-settings select, #w-settings input").forEach((i) => { data[i.dataset.key] = i.value.trim() || null; });
+  ["water_raw_material_id", "ice_raw_material_id"].forEach((k) => { data[k] = data[k] ? Number(data[k]) : null; });
+  try {
+    await api("admin/water-settings", { method: "PUT", body: data });
+    showMsg("Wasser-Einstellungen gespeichert.", "info");
+    await loadWater();
+  } catch (err) {
+    if (err.status === 401) { toLogin("ablauf"); return; }
+    showMsg(err.message);
+  }
+});
+
 // ---------------------------------------------------------------- Laden
 
 let busy = false;
@@ -593,6 +684,7 @@ async function loadInfo() {
   loadInfo();
   await loadRecipes();
   await loadSettings();
+  loadWater();
   await refresh();
   connectLive();
   // Waagenwert und Stand jede Sekunde (Live-Nachrichten „weigh“ ergänzen die Anzeige)
