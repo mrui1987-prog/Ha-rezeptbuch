@@ -44,6 +44,8 @@
   .sum { font-weight: bold; margin: .6rem 0; }
   .note { background: #fff7e0; border: 1px solid #e6c56b; padding: .4rem .6rem; border-radius: 4px; margin: .4rem 0; }
   tr.grp td { background: #eef1f6; font-weight: bold; padding-top: .6em; }
+  .ce-sugg { display: flex; flex-direction: column; gap: .25rem; margin: .3rem 0 .6rem; max-width: 40rem; }
+  .ce-sugg button { text-align: left; }
 </style>
 <script>
 /* Gemeinsame Admin-Gestaltung (Oberfläche Stufe 2): nach dem eigenen Stil laden; Pfad relativ zur Add-on-Wurzel (Ingress) */
@@ -210,14 +212,15 @@
         <tbody id="ce-lines"></tbody>
       </table>
       <div class="row">
-        <input id="ce-add" list="dl-articles" class="item" placeholder="Artikel suchen und hinzufügen" style="flex:1;min-width:16rem">
+        <input id="ce-add" class="item" autocomplete="off" placeholder="Artikel suchen (Name oder Nummer)" style="flex:1;min-width:16rem">
         <button type="button" id="ce-add-btn">+ Artikel</button>
       </div>
+      <!-- eigene Trefferliste statt <datalist>: die klappte am Tablet über den ganzen Bildschirm auf (Michael 02.12.2026, 14:19) -->
+      <div id="ce-sugg" class="ce-sugg hidden"></div>
       <button type="button" id="ce-save">Speichern</button>
     </div>
   </section>
 </main>
-<datalist id="dl-articles"></datalist>
 <datalist id="dl-recipes"></datalist>
 <datalist id="dl-raw"></datalist>
 
@@ -743,10 +746,7 @@ async function loadContent() {
   try {
     const [counts, arts] = await Promise.all([api("articles/content-links"), api("articles?status=all")]);
     cCounts = counts; allArticles = arts;
-    const dl = $("dl-articles"); dl.textContent = "";
-    [...arts].sort((x, y) => x.name.localeCompare(y.name, "de")).forEach((a) => {
-      const o = el("option"); o.value = articleLabel(a); dl.appendChild(o);
-    });
+    allArticles.sort((x, y) => x.name.localeCompare(y.name, "de"));
   } catch (err) { handleError(err); return; }
   renderContentList();
 }
@@ -847,17 +847,42 @@ function renderContentLines() {
   });
 }
 
-$("ce-add-btn").addEventListener("click", () => {
-  const t = $("ce-add").value.trim();
-  const a = allArticles.find((x) => articleLabel(x) === t)
-    || allArticles.find((x) => x.name.toLowerCase() === t.toLowerCase())
-    || allArticles.find((x) => String(x.register_no) === t);
-  if (!a) { showMsg("Artikel „" + t + "“ nicht gefunden."); return; }
+// Treffer erst ab dem ersten Zeichen, höchstens 6, direkt unter dem Feld
+function articleHits(t) {
+  const q = t.trim().toLowerCase();
+  if (!q) return [];
+  const starts = [], contains = [];
+  allArticles.forEach((x) => {
+    const n = x.name.toLowerCase();
+    if (n.startsWith(q) || String(x.register_no).startsWith(q)) starts.push(x);
+    else if (n.includes(q)) contains.push(x);
+  });
+  return starts.concat(contains).slice(0, 6);
+}
+function addArticle(a) {
   cLinks.push({ article_id: a.id, name: a.name, register_no: a.register_no, per: a.pieces_per_whole ? "Ganzes" : "Stück",
     mode: "g", amount_g: null, amount_pieces: null, piece_weight_id: null });
-  $("ce-add").value = ""; contentDirty = true; showMsg(""); renderContentLines();
+  $("ce-add").value = ""; drawSugg(); contentDirty = true; showMsg(""); renderContentLines();
+}
+function drawSugg() {
+  const box = $("ce-sugg"); box.textContent = "";
+  const hits = articleHits($("ce-add").value);
+  hits.forEach((a) => {
+    const b = el("button", articleLabel(a)); b.type = "button";
+    b.addEventListener("click", () => addArticle(a));
+    box.appendChild(b);
+  });
+  if (!hits.length && $("ce-add").value.trim()) box.appendChild(el("div", "Kein Artikel gefunden.", "small"));
+  box.classList.toggle("hidden", !$("ce-add").value.trim());
+}
+$("ce-add").addEventListener("input", drawSugg);
+$("ce-add-btn").addEventListener("click", () => {
+  const t = $("ce-add").value.trim();
+  const a = allArticles.find((x) => articleLabel(x) === t) || articleHits(t)[0];
+  if (!a) { showMsg(t ? "Artikel „" + t + "“ nicht gefunden." : "Bitte Artikel suchen."); return; }
+  addArticle(a);
 });
-$("ce-add").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("ce-add-btn").click(); });
+$("ce-add").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); $("ce-add-btn").click(); } });
 
 $("ce-save").addEventListener("click", async () => {
   const links = cLinks.map((ln) => {

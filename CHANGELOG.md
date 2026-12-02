@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.10.72 – Fix Artikelinhalte: Artikelsuche klappt nicht mehr über den ganzen Bildschirm
+- Meldung Michael 02.12.2026, 14:19: Am Android-Tablet öffnete das Suchfeld „+ Artikel“ die komplette Artikelliste über den ganzen Bildschirm (Browser-Auswahlliste `<datalist>`).
+- Jetzt eigene Trefferliste direkt unter dem Feld: erst ab dem ersten Buchstaben, höchstens 6 Treffer (Anfang vor Mitte des Namens, Nummer möglich), Antippen fügt den Artikel hinzu, Enter nimmt den ersten Treffer.
+- (0.10.71 ist für den Zweig `wasser-fenster` vorgemerkt.)
+
 ## 0.10.70 – Planer: Reiter „Artikelinhalte“, kurze Beschreibungstexte
 - Wunsch Michael 02.12.2026, 11:54 / 12:26: Rezepte und Rohstoffe von ihrer Seite aus mit Artikeln verknüpfen. Neuer Reiter „Artikelinhalte“ im Admin-Planer: Rezept oder Rohstoff wählen, Liste der Artikel mit Menge (g, Stückgewicht bzw. Stück) ändern, entfernen oder Artikel hinzufügen; neue Zeilen kommen ans Ende der Stückliste. Rezept und Rohstoff selbst sind dort nur lesbar (Rezept aufklappbar).
 - Dieselben Stücklistenzeilen wie im Artikel – keine neue Tabelle, keine Migration. Schreiben läuft über dieselbe Prüfung und dasselbe Protokoll wie die Artikel-Stückliste; ein Fehler in einem Artikel verwirft alles.
