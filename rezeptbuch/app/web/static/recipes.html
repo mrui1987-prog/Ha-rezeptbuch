@@ -242,6 +242,10 @@
         <span class="small">– steht dieses Rezept als Unterrezept in einem anderen Rezept (z. B. Sauerteig, Füllung), wird es dort
         <b>gewogen</b> statt als eigener Auftrag angelegt; der Planer zählt den Tagesbedarf zu einem Ansatz zusammen.
         Mit „darf vorproduziert werden“ schlägt er den Ansatz am Produktionstag davor vor.</span></div>
+      <div style="margin-top:.5rem"><label class="inline"><input id="pl-water-hand" type="checkbox"> Wasser von Hand wiegen</label>
+        <span class="small">– die Station fragt beim Teigstart nicht mehr nach der Wasser-Automatik und das Dosierwasser wird normal
+        gewogen. Mit einer Soll-Teigtemperatur (Feld oben) ist das Rezept auf Automatik; beim Speichern einer
+        Temperatur schaltet sich dieser Haken von selbst aus.</span></div>
       <div><label class="inline">Toleranz beim Entnehmen ± <input id="pl-stock-tol" type="text" inputmode="numeric" style="width:5rem" placeholder="20"> g</label>
         <span class="small">leer = 20 g</span></div>
       <div class="toolbar"><button type="button" id="pl-save">Planung speichern</button></div>
@@ -1962,6 +1966,7 @@ function renderPlanning() {
   const t = loaded.weigh_surcharge_tenths;
   $("pl-surcharge").value = t === null || t === undefined ? "" : String(t / 10).replace(".", ",");
   $("pl-from-stock").checked = loaded.from_stock === true;
+  $("pl-water-hand").checked = loaded.water_hand === true;
   $("pl-stock-tol").value = loaded.stock_tolerance_g === undefined ? "" : String(loaded.stock_tolerance_g);
 }
 $("pl-save").addEventListener("click", async () => {
@@ -1970,9 +1975,11 @@ $("pl-save").addEventListener("click", async () => {
   try {
     const fresh = await api("admin/recipes/" + loaded.id + "/planning", { method: "PUT",
       body: { preproduce: $("pl-preproduce").checked, weigh_surcharge: $("pl-surcharge").value,
-              from_stock: $("pl-from-stock").checked, stock_tolerance_g: $("pl-stock-tol").value } });
+              from_stock: $("pl-from-stock").checked, stock_tolerance_g: $("pl-stock-tol").value,
+              water_hand: $("pl-water-hand").checked } });
     loaded.preproduce = fresh.preproduce; loaded.weigh_surcharge_tenths = fresh.weigh_surcharge_tenths;
     loaded.from_stock = fresh.from_stock; loaded.stock_tolerance_g = fresh.stock_tolerance_g;
+    loaded.water_hand = fresh.water_hand;
     renderPlanning();
     showMsg("pl-msg", "Planung gespeichert.", "info");
   } catch (err) { handleError(err, "pl-msg"); }

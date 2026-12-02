@@ -124,16 +124,17 @@ def _insert_ice(conn, batch_id: int, ice_id: int, grams: int, after_position: in
     return pos
 
 
-def setup_batch(conn: sqlite3.Connection, batch_id: int, client, *, station_name: str | None = None) -> dict | None:
-    """Nach dem Teigstart. Ohne Einstellung „Dosierwasser“, ohne Wasserzeile oder ohne Soll-Teigtemperatur
-    bleibt alles wie bisher (Wasser wird gewogen)."""
+def _candidate(conn, batch_id: int):
+    """Teig, der für einen Wasserauftrag in Frage kommt: Dosierwasser eingestellt, Teig läuft, noch kein Auftrag,
+    offene Wasserzeile. Liefert ``(settings, batch_row, items, water_items)`` oder ``None``."""
     s = water_settings.load(conn)
-    water_id, ice_id = s["water_raw_material_id"], s["ice_raw_material_id"]
+    water_id = s["water_raw_material_id"]
     if water_id is None:
         return None
     b = conn.execute(
-        "SELECT b.*, v.dough_temp_c, v.knead_rise_k, v.name AS recipe_name, o.recipe_id "
+        "SELECT b.*, v.dough_temp_c, v.knead_rise_k, v.name AS recipe_name, o.recipe_id, r.water_hand "
         "FROM batch b JOIN production_order o ON o.id = b.order_id "
+        "JOIN recipe r ON r.id = o.recipe_id "
         "JOIN recipe_version v ON v.id = b.recipe_version_id WHERE b.id = ?", (batch_id,)).fetchone()
     if b is None or b["status"] != "running":
         return None
@@ -142,7 +143,35 @@ def setup_batch(conn: sqlite3.Connection, batch_id: int, client, *, station_name
     items = batches._item_rows(conn, batch_id)
     water = [i for i in items if i["item_type"] == "raw_material" and i["raw_material_id"] == water_id
              and i["stock_recipe_id"] is None and i["target_g"] > 0 and i["ack_type"] is None]
-    if not water or b["dough_temp_c"] is None:
+    if not water:
+        return None
+    return s, b, items, water
+
+
+def choice_state(conn, batch_id: int) -> str | None:
+    """Wasser-Fenster (docs/konzept-wasser-anbindung.md 8): ``"ask"`` = Rezept noch nicht entschieden, die Station
+    fragt Hand/Automatik; ``"hand"`` = bewusst Hand (Station bietet „Automatik einrichten“); sonst ``None``."""
+    found = _candidate(conn, batch_id)
+    if found is None:
+        return None
+    _s, b, _items, _water = found
+    if b["water_hand"]:
+        return "hand"
+    return "ask" if b["dough_temp_c"] is None else None
+
+
+def setup_batch(conn: sqlite3.Connection, batch_id: int, client, *, station_name: str | None = None,
+                dough_temp_c: float | None = None) -> dict | None:
+    """Nach dem Teigstart. Ohne Einstellung „Dosierwasser“, ohne Wasserzeile oder ohne Soll-Teigtemperatur
+    (Rezept oder ``dough_temp_c`` aus dem Wasser-Fenster) bleibt alles wie bisher (Wasser wird gewogen).
+    Steht das Rezept auf „Wasser von Hand“, gibt es keinen Auftrag."""
+    found = _candidate(conn, batch_id)
+    if found is None:
+        return None
+    s, b, items, water = found
+    water_id, ice_id = s["water_raw_material_id"], s["ice_raw_material_id"]
+    target_c = dough_temp_c if dough_temp_c is not None else b["dough_temp_c"]
+    if target_c is None or (b["water_hand"] and dough_temp_c is None):
         return None
     liquid_g = sum(i["target_g"] for i in water)
 
@@ -164,7 +193,7 @@ def setup_batch(conn: sqlite3.Connection, batch_id: int, client, *, station_name
     knead_k, knead_src = knead_for(conn, b["recipe_id"], b["knead_rise_k"], s["knead_rise_k"])
     parts, fixed_ice = _parts(conn, items, water_id, ice_id, s["bakery_temp_c"])
     p = calc.plan([calc.Part(x["mass_kg"], x["c"], x["temp_c"]) for x in parts], liquid_g / 1000,
-                  float(b["dough_temp_c"]), knead_k, t_min, t_max, fixed_ice_kg=fixed_ice,
+                  float(target_c), knead_k, t_min, t_max, fixed_ice_kg=fixed_ice,
                   ice_temp_c=s["ice_temp_c"], ice_available=ice_id is not None)
     ice_g = int(round(p.ice_kg * 1000))
     water_g = liquid_g - ice_g
@@ -190,7 +219,7 @@ def setup_batch(conn: sqlite3.Connection, batch_id: int, client, *, station_name
         conn.execute(
             "INSERT INTO dough_temperature (batch_id, recipe_id, target_c, knead_k, water_temp_c, water_l, ice_g, "
             "t_min, t_max, range_source, expected_c, warning, calc_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (batch_id, b["recipe_id"], b["dough_temp_c"], knead_k, p.water_temp_c, round(water_g / 1000, 3), ice_g,
+            (batch_id, b["recipe_id"], target_c, knead_k, p.water_temp_c, round(water_g / 1000, 3), ice_g,
              t_min, t_max, source, p.expected_c, warning, json.dumps(calc_doc, ensure_ascii=False)))
     result = {"water_temp_c": p.water_temp_c, "water_l": round(water_g / 1000, 3), "ice_g": ice_g,
               "warning": warning, "case": p.case}
@@ -244,10 +273,11 @@ def batch_view(conn, batch_id: int, live: dict | None = None) -> dict | None:
     """Für die Station: Wasserauftrag, Rechnung und ob die Teigendtemperatur gefragt wird."""
     w = order_row(conn, batch_id)
     t = conn.execute("SELECT * FROM dough_temperature WHERE batch_id = ?", (batch_id,)).fetchone()
-    if w is None and t is None:
+    choice = choice_state(conn, batch_id)
+    if w is None and t is None and choice is None:
         return None
     status = conn.execute("SELECT status FROM batch WHERE id = ?", (batch_id,)).fetchone()["status"]
-    out: dict = {"order": None, "temp": None}
+    out: dict = {"order": None, "temp": None, "choice": choice}
     if w is not None:
         o = {"id": w["order_key"], "state": w["state"], "zustand": w["remote_state"], "volume_l": w["volume_l"],
              "temp_c": w["temp_c"], "actual_l": w["actual_l"], "message": w["message"],
@@ -265,6 +295,37 @@ def batch_view(conn, batch_id: int, live: dict | None = None) -> dict | None:
                        "learned_k": t["learned_k"], "skipped": bool(t["skipped"]),
                        "ask": status == "done" and t["end_temp_c"] is None and not t["skipped"]}
     return out
+
+
+def choose(conn: sqlite3.Connection, batch_id: int, payload: dict, client, *, station_name: str | None = None) -> str:
+    """Wasser-Fenster (docs/konzept-wasser-anbindung.md 8): ``mode`` = ``"hand"`` oder ``"auto"`` (mit ``temp_c``).
+
+    Hand: Rezept merkt „Wasser von Hand“, der Teig wird wie bisher gewogen. Automatik: Soll-Teigtemperatur wird am
+    Rezept gespeichert (neue Version, wenn die aktuelle schon gewogen wurde), danach läuft für **diesen** Teig
+    gleich die Rechnung und der Auftrag. Liefert den neuen Zustand (``"hand"`` | ``"auto"``)."""
+    from ..recipes import service as recipes
+
+    mode = payload.get("mode")
+    if mode not in ("hand", "auto"):
+        raise ValidationError("mode muss „hand“ oder „auto“ sein.", field="mode")
+    found = _candidate(conn, batch_id)
+    state = choice_state(conn, batch_id)
+    if found is None or state is None:
+        raise ConflictError("Für diesen Teig gibt es keine Wasserwahl (Wasser schon eingerichtet oder gewogen).",
+                            code="no_water_choice")
+    recipe_id = found[1]["recipe_id"]
+    source = f"station_{found[1]['owner_station_id']}" if found[1]["owner_station_id"] in (1, 2) else "system"
+    if mode == "hand":
+        with transaction(conn):
+            recipes.set_planning_in_tx(conn, recipe_id, {"water_hand": True}, source=source)
+        return "hand"
+    temp = payload.get("temp_c")
+    if temp is None or (isinstance(temp, str) and not temp.strip()):
+        raise ValidationError("Soll-Teigtemperatur fehlt.", field="temp_c")
+    with transaction(conn):
+        done = recipes.set_water_automatic(conn, recipe_id, temp, source=source)
+    setup_batch(conn, batch_id, client, station_name=station_name, dough_temp_c=done["dough_temp_c"])
+    return "auto"
 
 
 # ---------------------------------------------------------------------------
