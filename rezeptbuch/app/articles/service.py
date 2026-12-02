@@ -483,3 +483,123 @@ def replace_in_lines(conn: sqlite3.Connection, data, source: str = "admin") -> d
                          (article_id,))
     report["done"] = True
     return report
+
+
+# -- Artikelinhalte im Planer (Wunsch Michael 02.12.2026, 11:54 / 12:26) --------------------------------
+# Dieselben Stücklistenzeilen von der Inhaltsseite: welche Artikel nutzen ein Rezept oder einen Rohstoff, mit
+# welcher Menge. Rezept und Rohstoff selbst bleiben unverändert; geschrieben wird über set_lines_in_tx
+# (gleiche Prüfung, gleiches Protokoll wie im Artikel).
+
+_KIND_COL = {"recipe": "recipe_id", "raw": "raw_material_id"}
+
+
+def _kind(kind) -> str:
+    if kind not in _KIND_COL:
+        raise ValidationError("Art: Rezept oder Rohstoff.", field="kind")
+    return kind
+
+
+def content_link_counts(conn: sqlite3.Connection) -> dict:
+    """Anzahl Artikel je Rezept und je Rohstoff (für die Liste „Artikelinhalte“)."""
+    out = {"recipe": {}, "raw": {}}
+    for kind, col in _KIND_COL.items():
+        for r in conn.execute(f"SELECT {col} AS id, COUNT(DISTINCT article_id) AS n FROM sales_article_line "
+                              f"WHERE kind = ? GROUP BY {col}", (kind,)):
+            out[kind][str(r["id"])] = r["n"]
+    return out
+
+
+def content_links(conn: sqlite3.Connection, kind: str, item_id: int) -> dict:
+    kind = _kind(kind)
+    if kind == "recipe":
+        it = conn.execute("SELECT r.id, r.number, r.archived, v.name, NULL AS unit_size_g, NULL AS unit_label "
+                          "FROM recipe r LEFT JOIN recipe_version v ON v.id = r.current_version_id WHERE r.id = ?",
+                          (item_id,)).fetchone()
+    else:
+        it = conn.execute("SELECT id, number, archived, name, type, unit_size_g, unit_label FROM raw_material "
+                          "WHERE id = ?", (item_id,)).fetchone()
+    if it is None:
+        raise NotFoundError("Rezept nicht gefunden." if kind == "recipe" else "Rohstoff nicht gefunden.",
+                            code="not_found")
+    rows = conn.execute(
+        "SELECT l.id AS line_id, l.article_id, l.position, l.piece_weight_id, l.amount_g, l.amount_pieces, "
+        "       p.label AS piece_label, p.weight_g AS piece_g, a.register_no, a.name, a.pieces_per_whole, "
+        "       a.in_register, a.plan_enabled "
+        "FROM sales_article_line l JOIN sales_article a ON a.id = l.article_id "
+        "LEFT JOIN recipe_piece_weight p ON p.id = l.piece_weight_id "
+        f"WHERE l.kind = ? AND l.{_KIND_COL[kind]} = ? ORDER BY a.name COLLATE NOCASE, a.register_no, l.position",
+        (kind, item_id)).fetchall()
+    unit = it["unit_size_g"]
+    links = []
+    for r in rows:
+        grams = r["amount_g"] if r["amount_g"] is not None else (
+            r["piece_g"] if kind == "recipe" else (r["amount_pieces"] * unit if unit else None))
+        links.append({
+            "line_id": r["line_id"], "article_id": r["article_id"], "register_no": r["register_no"], "name": r["name"],
+            "position": r["position"], "per": "Ganzes" if r["pieces_per_whole"] else "Stück",
+            "pieces_per_whole": r["pieces_per_whole"], "in_register": bool(r["in_register"]),
+            "plan_enabled": bool(r["plan_enabled"]), "piece_weight_id": r["piece_weight_id"],
+            "piece_weight_label": r["piece_label"], "piece_weight_g": r["piece_g"], "amount_g": r["amount_g"],
+            "amount_pieces": r["amount_pieces"], "grams": grams})
+    return {"kind": kind, "item": {"id": it["id"], "number": it["number"], "name": it["name"],
+                                   "archived": bool(it["archived"]), "unit_size_g": unit,
+                                   "unit_label": it["unit_label"]}, "links": links}
+
+
+def set_content_links(conn: sqlite3.Connection, kind: str, item_id: int, data, source: str = "admin") -> dict:
+    """Verknüpfungen eines Rezepts oder Rohstoffs mit Artikeln setzen. ``links``: Liste von {line_id?, article_id,
+    amount_g | piece_weight_id (Rezept) | amount_pieces (Rohstoff)}. Zeilen mit line_id werden geändert, fehlende
+    Zeilen dieses Inhalts entfernt, neue ans Ende der Stückliste gehängt. Andere Zeilen der Artikel bleiben."""
+    kind = _kind(kind)
+    col = _KIND_COL[kind]
+    if not isinstance(data, dict) or not isinstance(data.get("links"), list):
+        raise ValidationError("Bitte eine Liste von Verknüpfungen.", field="links")
+    current = content_links(conn, kind, item_id)
+    known = {ln["line_id"]: ln for ln in current["links"]}
+    keep: dict[int, dict] = {}            # line_id → neue Zeile
+    add: dict[int, list[dict]] = {}       # article_id → neue Zeilen
+    for i, item in enumerate(data["links"], start=1):
+        if not isinstance(item, dict):
+            raise ValidationError(f"Zeile {i}: ungültig.", field=f"links.{i}")
+        line = {"kind": kind, col: item_id}
+        if kind == "recipe" and item.get("piece_weight_id") not in (None, ""):
+            line["piece_weight_id"] = item["piece_weight_id"]
+        elif kind == "raw" and item.get("amount_pieces") not in (None, ""):
+            line["amount_pieces"] = item["amount_pieces"]
+        else:
+            line["amount_g"] = item.get("amount_g")
+        line_id = item.get("line_id")
+        if line_id is not None:
+            if line_id not in known or line_id in keep:
+                raise ValidationError(f"Zeile {i}: Verknüpfung nicht gefunden – bitte neu laden.",
+                                      field=f"links.{i}", code="link_not_found")
+            keep[line_id] = line
+            continue
+        article_id = _int(item.get("article_id"), f"links.{i}.article_id", f"Zeile {i}: Artikel", 1, 2**62)
+        _fetch(conn, article_id)
+        add.setdefault(article_id, []).append(line)
+    articles = {ln["article_id"] for ln in current["links"]} | set(add)
+    changed = 0
+    with transaction(conn):
+        for article_id in sorted(articles):
+            new_lines = []
+            for r in conn.execute("SELECT * FROM sales_article_line WHERE article_id = ? ORDER BY position",
+                                  (article_id,)):
+                if r["kind"] == kind and r[col] == item_id:
+                    if r["id"] in keep:
+                        new_lines.append(keep[r["id"]])
+                    continue                                   # entfernt
+                new_lines.append({k: r[k] for k in ("kind", "recipe_id", "piece_weight_id", "raw_material_id",
+                                                     "amount_g", "amount_pieces") if r[k] is not None})
+            new_lines += add.get(article_id, [])
+            before = conn.total_changes
+            try:
+                set_lines_in_tx(conn, article_id, new_lines, source)
+            except ValidationError as exc:
+                a = conn.execute("SELECT name FROM sales_article WHERE id = ?", (article_id,)).fetchone()
+                raise ValidationError(f"{a['name']}: {exc.message}", field="links", code=exc.code) from exc
+            if conn.total_changes != before:
+                changed += 1
+    result = content_links(conn, kind, item_id)
+    result["changed_articles"] = changed
+    return result

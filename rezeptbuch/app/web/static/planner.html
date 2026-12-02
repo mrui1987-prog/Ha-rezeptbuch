@@ -78,12 +78,14 @@
   <div class="subnav">
     <button type="button" id="tab-plan">Planen</button>
     <button type="button" id="tab-articles" class="active">Artikel</button>
+    <button type="button" id="tab-content">Artikelinhalte</button>
   </div>
   <div id="msg" class="msg hidden" role="alert"></div>
 
   <section id="view-plan" class="hidden">
     <div class="row" style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
       <h1 style="margin:0">Planen</h1>
+      <span class="small">Tagesplan erfassen: was morgen gebacken wird, daraus entstehen die Aufträge.</span>
       <label><input id="set-presel" type="checkbox"> Planer in der Vorwahl der Stationen anzeigen</label>
     </div>
     <!-- Planer als ganze Seite statt eingebettet (Michael 24.11.2026, 14:38/14:39: in Browser und HA-App stand
@@ -94,6 +96,7 @@
 
   <section id="view-list">
     <h1>Verkaufsartikel</h1>
+    <p class="small">Je Artikel festlegen, was drin ist (Stückliste). Artikel antippen zum Bearbeiten.</p>
     <div class="filters">
       <input id="f-search" type="search" placeholder="Nummer oder Name" aria-label="Suche">
       <select id="f-group" aria-label="Warengruppe"><option value="">alle Warengruppen</option></select>
@@ -157,6 +160,7 @@
 
     <div class="card">
       <h2 style="margin-top:0">Stückliste <span class="small" id="l-per"></span></h2>
+      <p class="small" style="margin-top:0">Rezepte und Rohstoffe mit Menge je Stück bzw. Ganzes. Dasselbe geht umgekehrt unter „Artikelinhalte“.</p>
       <div id="l-warn" class="note hidden"></div>
       <table class="lines">
         <thead><tr><th>Art</th><th>Rezept / Rohstoff</th><th>Menge</th><th></th></tr></thead>
@@ -172,7 +176,48 @@
       </div>
     </div>
   </section>
+
+  <!-- Artikelinhalte (Michael 02.12.2026, 11:54 / 12:26): Rezept oder Rohstoff wählen, Artikel mit Menge verknüpfen -->
+  <section id="view-content" class="hidden">
+    <h1>Artikelinhalte</h1>
+    <p class="small">Rezept oder Rohstoff wählen und festlegen, in welchen Artikeln es mit welcher Menge steckt.
+      Rezept und Rohstoff selbst bleiben unverändert; geändert wird nur die Stückliste der Artikel.</p>
+    <div class="filters">
+      <select id="c-kind" aria-label="Art"><option value="recipe">Rezepte</option><option value="raw">Rohstoffe</option></select>
+      <input id="c-search" type="search" placeholder="Name suchen" aria-label="Suche">
+      <label><input id="c-unused" type="checkbox"> nur ohne Artikel</label>
+    </div>
+    <p class="small" id="c-info"></p>
+    <table>
+      <thead><tr><th>Name</th><th>Gruppe</th><th class="num">Artikel</th></tr></thead>
+      <tbody id="c-list"></tbody>
+    </table>
+  </section>
+
+  <section id="view-content-edit" class="hidden">
+    <button type="button" id="ce-back">← Zur Liste</button>
+    <h1 id="ce-title"></h1>
+    <details class="card" id="ce-recipe-box">
+      <summary><strong>Rezept ansehen</strong> <span class="small">(nur lesen)</span></summary>
+      <table id="ce-recipe" style="margin-top:.5rem"></table>
+    </details>
+    <div class="card">
+      <h2 style="margin-top:0">In diesen Artikeln</h2>
+      <p class="small" style="margin-top:0">Menge je Stück, bei Artikeln mit „Stück je Ganzes“ je Ganzes. Neue Artikel kommen ans Ende ihrer Stückliste.</p>
+      <div id="ce-warn" class="note hidden"></div>
+      <table class="lines">
+        <thead><tr><th>Artikel</th><th>je</th><th>Menge</th><th></th></tr></thead>
+        <tbody id="ce-lines"></tbody>
+      </table>
+      <div class="row">
+        <input id="ce-add" list="dl-articles" class="item" placeholder="Artikel suchen und hinzufügen" style="flex:1;min-width:16rem">
+        <button type="button" id="ce-add-btn">+ Artikel</button>
+      </div>
+      <button type="button" id="ce-save">Speichern</button>
+    </div>
+  </section>
 </main>
+<datalist id="dl-articles"></datalist>
 <datalist id="dl-recipes"></datalist>
 <datalist id="dl-raw"></datalist>
 
@@ -197,6 +242,7 @@ let recipes = [];            // Rezepte für die Auswahl
 let raws = [];               // Rohstoffe für die Auswahl
 const pieceCache = {};       // Rezept-ID → Stückgewichte
 let searchTimer = null;
+let contentDirty = false;    // Artikelinhalte: ungespeicherte Änderungen
 
 $("nav-raw").href = BASE + "admin/rohstoffe";
 $("nav-recipes").href = BASE + "admin/rezepte";
@@ -260,6 +306,7 @@ async function checkSession(next) {
   catch (err) { if (err.status === 401) { toLogin(next); return false; } return true; }
 }
 function leaveOk() {
+  if (contentDirty) return confirm("Die Artikelinhalte sind nicht gespeichert. Verwerfen?") && !(contentDirty = false);
   return !linesDirty || confirm("Die Stückliste ist nicht gespeichert. Verwerfen?");
 }
 async function goTab(ev) {
@@ -269,7 +316,7 @@ async function goTab(ev) {
 }
 ["nav-raw", "nav-recipes", "nav-calc", "nav-scales", "nav-production"].forEach((id) => $(id).addEventListener("click", goTab));
 window.addEventListener("pageshow", (ev) => { if (ev.persisted) checkSession(); });
-window.addEventListener("beforeunload", (ev) => { if (linesDirty) { ev.preventDefault(); ev.returnValue = ""; } });
+window.addEventListener("beforeunload", (ev) => { if (linesDirty || contentDirty) { ev.preventDefault(); ev.returnValue = ""; } });
 $("nav-logout").addEventListener("click", async () => {
   if (!leaveOk()) return;
   try { await api("admin/logout", { method: "POST" }); } catch (e) { /* egal */ }
@@ -280,12 +327,16 @@ function showView(name) {
   $("view-plan").classList.toggle("hidden", name !== "plan");
   $("view-list").classList.toggle("hidden", name !== "list");
   $("view-edit").classList.toggle("hidden", name !== "edit");
+  $("view-content").classList.toggle("hidden", name !== "content");
+  $("view-content-edit").classList.toggle("hidden", name !== "content-edit");
   $("tab-plan").classList.toggle("active", name === "plan");
-  $("tab-articles").classList.toggle("active", name !== "plan");
+  $("tab-articles").classList.toggle("active", name === "list" || name === "edit");
+  $("tab-content").classList.toggle("active", name === "content" || name === "content-edit");
   showMsg("");
 }
 $("tab-plan").addEventListener("click", () => { if (leaveOk()) { linesDirty = false; showView("plan"); showPlan(); } });
 $("tab-articles").addEventListener("click", () => { if (leaveOk()) { linesDirty = false; showView("list"); loadList(); } });
+$("tab-content").addEventListener("click", () => { if (leaveOk()) { linesDirty = false; showView("content"); loadContent(); } });
 
 // ---- Liste ------------------------------------------------------------------------
 
@@ -678,6 +729,153 @@ $("l-copy").addEventListener("click", async () => {
 });
 
 $("edit-back").addEventListener("click", () => { if (leaveOk()) { linesDirty = false; showView("list"); loadList(); } });
+
+// ---- Artikelinhalte (Michael 02.12.2026, 11:54 / 12:26) ------------------------------
+// Dieselben Stücklistenzeilen von der Seite des Rezepts bzw. Rohstoffs.
+
+let cCounts = { recipe: {}, raw: {} };
+let cItem = null;            // { kind, item, links }
+let cLinks = [];             // Arbeitskopie
+let allArticles = [];
+const articleLabel = (a) => a.name + " (" + a.register_no + ")";
+
+async function loadContent() {
+  try {
+    const [counts, arts] = await Promise.all([api("articles/content-links"), api("articles?status=all")]);
+    cCounts = counts; allArticles = arts;
+    const dl = $("dl-articles"); dl.textContent = "";
+    [...arts].sort((x, y) => x.name.localeCompare(y.name, "de")).forEach((a) => {
+      const o = el("option"); o.value = articleLabel(a); dl.appendChild(o);
+    });
+  } catch (err) { handleError(err); return; }
+  renderContentList();
+}
+
+function renderContentList() {
+  const kind = $("c-kind").value;
+  const q = $("c-search").value.trim().toLowerCase();
+  const list = (kind === "recipe" ? recipes : raws)
+    .filter((x) => !x.archived)
+    .filter((x) => !q || String(x.name).toLowerCase().includes(q))
+    .filter((x) => !$("c-unused").checked || !cCounts[kind][String(x.id)])
+    .sort((x, y) => String(x.name).localeCompare(String(y.name), "de"));
+  const body = $("c-list"); body.textContent = "";
+  list.forEach((x) => {
+    const tr = el("tr", null, "click");
+    tr.appendChild(el("td", x.name));
+    tr.appendChild(el("td", kind === "recipe" ? (x.group_name || "") : "", "small"));
+    const n = cCounts[kind][String(x.id)] || 0;
+    tr.appendChild(el("td", n || "–", "num"));
+    tr.addEventListener("click", () => openContent(kind, x.id));
+    body.appendChild(tr);
+  });
+  $("c-info").textContent = list.length + (kind === "recipe" ? " Rezepte" : " Rohstoffe");
+}
+$("c-kind").addEventListener("change", renderContentList);
+$("c-unused").addEventListener("change", renderContentList);
+$("c-search").addEventListener("input", renderContentList);
+
+async function openContent(kind, id) {
+  if (!leaveOk()) return;
+  try { cItem = await api("articles/content-links/" + kind + "/" + id); }
+  catch (err) { handleError(err); return; }
+  contentDirty = false;
+  cLinks = cItem.links.map((l) => ({ ...l, mode: l.piece_weight_id ? "piece" : (l.amount_pieces ? "pcs" : "g") }));
+  showView("content-edit");
+  $("ce-title").textContent = cItem.item.name + (kind === "recipe" ? " – Rezept" : " – Rohstoff");
+  $("ce-warn").classList.toggle("hidden", !cItem.item.archived);
+  $("ce-warn").textContent = cItem.item.archived ? "Archiviert: bestehende Zeilen bleiben, neue Artikel lassen sich nicht hinzufügen." : "";
+  $("ce-recipe-box").classList.toggle("hidden", kind !== "recipe");
+  $("ce-recipe-box").open = false;
+  const rt = $("ce-recipe"); rt.textContent = "";
+  if (kind === "recipe") {
+    try {
+      const r = await api("recipes/" + id);
+      (r.items || []).forEach((it) => {
+        const tr = el("tr");
+        tr.appendChild(el("td", (it.sub_recipe ? "+ " + it.sub_recipe.name : (it.raw_material ? it.raw_material.name : ""))));
+        tr.appendChild(el("td", fmtG(it.amount_g), "num"));
+        rt.appendChild(tr);
+      });
+      if (r.sums && r.sums.total_g) {
+        const tr = el("tr"); tr.appendChild(el("td", "Summe", "sum")); tr.appendChild(el("td", fmtG(r.sums.total_g), "num sum")); rt.appendChild(tr);
+      }
+      await pieceWeights(id);
+    } catch (err) { handleError(err); }
+  }
+  renderContentLines();
+}
+
+function renderContentLines() {
+  const kind = cItem.kind;
+  const body = $("ce-lines"); body.textContent = "";
+  if (!cLinks.length) {
+    const tr = el("tr"); const td = el("td", "Noch in keinem Artikel.", "small"); td.colSpan = 4; tr.appendChild(td); body.appendChild(tr);
+  }
+  cLinks.forEach((ln, i) => {
+    const tr = el("tr");
+    tr.appendChild(el("td", ln.name + (ln.register_no ? " (" + ln.register_no + ")" : "")));
+    tr.appendChild(el("td", ln.per, "small"));
+    const td = el("td");
+    const mode = el("select");
+    const modes = kind === "recipe" ? [["g", "Gramm"], ["piece", "Stückgewicht"]] : [["g", "Gramm"], ["pcs", "Stück"]];
+    modes.forEach(([v, t]) => { const o = el("option", t); o.value = v; mode.appendChild(o); });
+    mode.value = ln.mode;
+    mode.addEventListener("change", () => { ln.mode = mode.value; contentDirty = true; renderContentLines(); });
+    td.appendChild(mode); td.appendChild(document.createTextNode(" "));
+    if (ln.mode === "piece") {
+      const sel = el("select");
+      sel.appendChild(Object.assign(el("option", "– wählen –"), { value: "" }));
+      (pieceCache[cItem.item.id] || []).forEach((p) => { const o = el("option", p.label + " (" + fmtG(p.weight_g) + ")"); o.value = p.id; sel.appendChild(o); });
+      sel.value = ln.piece_weight_id || "";
+      sel.addEventListener("change", () => { ln.piece_weight_id = sel.value ? Number(sel.value) : null; contentDirty = true; });
+      td.appendChild(sel);
+    } else {
+      const key = ln.mode === "pcs" ? "amount_pieces" : "amount_g";
+      const num = el("input"); num.type = "number"; num.min = "1"; num.step = "1"; num.value = ln[key] || "";
+      num.addEventListener("input", () => { ln[key] = num.value === "" ? null : Number(num.value); contentDirty = true; });
+      td.appendChild(num);
+      td.appendChild(document.createTextNode(ln.mode === "pcs"
+        ? " Stück" + (cItem.item.unit_size_g ? " à " + fmtG(cItem.item.unit_size_g) : " (Gebindegröße fehlt)") : " g"));
+    }
+    tr.appendChild(td);
+    const tdA = el("td");
+    const del = el("button", "✕"); del.type = "button"; del.title = "Aus diesem Artikel entfernen";
+    del.addEventListener("click", () => { cLinks.splice(i, 1); contentDirty = true; renderContentLines(); });
+    tdA.appendChild(del); tr.appendChild(tdA);
+    body.appendChild(tr);
+  });
+}
+
+$("ce-add-btn").addEventListener("click", () => {
+  const t = $("ce-add").value.trim();
+  const a = allArticles.find((x) => articleLabel(x) === t)
+    || allArticles.find((x) => x.name.toLowerCase() === t.toLowerCase())
+    || allArticles.find((x) => String(x.register_no) === t);
+  if (!a) { showMsg("Artikel „" + t + "“ nicht gefunden."); return; }
+  cLinks.push({ article_id: a.id, name: a.name, register_no: a.register_no, per: a.pieces_per_whole ? "Ganzes" : "Stück",
+    mode: "g", amount_g: null, amount_pieces: null, piece_weight_id: null });
+  $("ce-add").value = ""; contentDirty = true; showMsg(""); renderContentLines();
+});
+$("ce-add").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("ce-add-btn").click(); });
+
+$("ce-save").addEventListener("click", async () => {
+  const links = cLinks.map((ln) => {
+    const out = ln.line_id ? { line_id: ln.line_id } : { article_id: ln.article_id };
+    if (ln.mode === "piece") out.piece_weight_id = ln.piece_weight_id;
+    else if (ln.mode === "pcs") out.amount_pieces = ln.amount_pieces;
+    else out.amount_g = ln.amount_g;
+    return out;
+  });
+  try {
+    const r = await api("admin/articles/content-links/" + cItem.kind + "/" + cItem.item.id, { method: "PUT", body: { links: links } });
+    contentDirty = false;
+    await openContent(r.kind, r.item.id);
+    cCounts[r.kind][String(r.item.id)] = new Set(r.links.map((l) => l.article_id)).size;
+    showMsg(r.changed_articles ? "Gespeichert – " + r.changed_articles + " Artikel geändert." : "Keine Änderung.", "info");
+  } catch (err) { handleError(err); }
+});
+$("ce-back").addEventListener("click", () => { if (leaveOk()) { showView("content"); renderContentList(); } });
 
 // ---- Start --------------------------------------------------------------------------
 

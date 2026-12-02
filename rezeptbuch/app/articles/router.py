@@ -44,6 +44,22 @@ def import_group_names(mode: str = "check", body: bytes = Depends(upload_body),
     return group_names.import_groups(db, body, mode=mode)
 
 
+@router.get("/articles/content-links")
+def content_link_counts(db: sqlite3.Connection = Depends(get_db)):
+    """Artikelinhalte im Planer: Anzahl verknüpfter Artikel je Rezept/Rohstoff (Michael 02.12.2026, 11:54/12:26)."""
+    return service.content_link_counts(db)
+
+
+@router.get("/articles/content-links/{kind}/{item_id}")
+def content_links(kind: str, item_id: int, db: sqlite3.Connection = Depends(get_db)):
+    return service.content_links(db, kind, item_id)
+
+
+@router.put("/admin/articles/content-links/{kind}/{item_id}", dependencies=admin)
+def set_content_links(kind: str, item_id: int, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
+    return service.set_content_links(db, kind, item_id, payload)
+
+
 @router.get("/articles/{article_id}")
 def get_article(article_id: int, db: sqlite3.Connection = Depends(get_db)):
     return service.get_article(db, article_id)

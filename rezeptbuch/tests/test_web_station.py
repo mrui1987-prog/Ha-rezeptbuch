@@ -205,3 +205,11 @@ def test_station_overview_without_numbers_0_10_68():
     assert "art-table" in html and '"Ganze"' in html and "ov-st" in html and "erledigt" in html
     pl = (STATIC / "ui" / "prodlist.js").read_text(encoding="utf-8")
     assert "recipe.number" not in pl
+
+
+def test_planner_article_contents_tab_0_10_70():
+    """Planer: Reiter „Artikelinhalte“ mit Schreibweg über content-links (Michael 02.12.2026, 11:54 / 12:26)."""
+    html = (STATIC / "planner.html").read_text(encoding="utf-8")
+    assert 'id="tab-content"' in html and "Artikelinhalte" in html
+    assert "admin/articles/content-links/" in html and "articles/content-links" in html
+    assert 'id="c-kind"' in html and "Rohstoffe" in html

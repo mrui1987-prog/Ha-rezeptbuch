@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.10.70 – Planer: Reiter „Artikelinhalte“, kurze Beschreibungstexte
+- Wunsch Michael 02.12.2026, 11:54 / 12:26: Rezepte und Rohstoffe von ihrer Seite aus mit Artikeln verknüpfen. Neuer Reiter „Artikelinhalte“ im Admin-Planer: Rezept oder Rohstoff wählen, Liste der Artikel mit Menge (g, Stückgewicht bzw. Stück) ändern, entfernen oder Artikel hinzufügen; neue Zeilen kommen ans Ende der Stückliste. Rezept und Rohstoff selbst sind dort nur lesbar (Rezept aufklappbar).
+- Dieselben Stücklistenzeilen wie im Artikel – keine neue Tabelle, keine Migration. Schreiben läuft über dieselbe Prüfung und dasselbe Protokoll wie die Artikel-Stückliste; ein Fehler in einem Artikel verwirft alles.
+- Neue Schnittstellen: `GET /api/v1/articles/content-links`, `GET /api/v1/articles/content-links/{recipe|raw}/{id}`, `PUT /api/v1/admin/articles/content-links/{recipe|raw}/{id}`.
+- Planen, Verkaufsartikel, Stückliste und Artikelinhalte haben je eine kurze Beschreibungszeile.
+
 ## 0.10.69 – Wasser-Add-on angebunden (W-B Teil 2): Wassertemperatur, Scherbeneis, Wasser-Knopf, Teigendtemperatur
 - Entscheidungen Michael 01.12.2026 (docs/konzept-wasser-anbindung.md 0, 3, 5). Migration 0019.
 - Ablauf-Seite: „Dosierwasser = Rohstoff …“ und „Scherbeneis = Rohstoff …“, Scherbeneis −5 °C, Ersatzwerte T_min/T_max 17/40 °C, Backstube 20 °C, Startwert ΔT_K 6 K; Tabelle der Teigendtemperaturen (Ausreißer markiert). Ohne Dosierwasser bleibt alles wie bisher.
