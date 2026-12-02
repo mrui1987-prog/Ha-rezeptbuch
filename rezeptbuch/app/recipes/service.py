@@ -28,6 +28,7 @@ from .models import (
     KEEP,
     MAX_NAME,
     VERSION_MODES,
+    _decimal,
     validate_batch_sizes,
     validate_piece_weights,
     validate_recipe,
@@ -59,7 +60,7 @@ def name_key(name: str) -> str:
 
 _RECIPE_SELECT = (
     "SELECT r.id, r.number, r.group_id, r.current_version_id, r.locked, r.archived, r.created_at, "
-    "       r.revision, r.internal_note, r.preproduce, r.weigh_surcharge_tenths, r.from_stock, r.stock_tolerance_g, "
+    "       r.revision, r.internal_note, r.preproduce, r.weigh_surcharge_tenths, r.from_stock, r.stock_tolerance_g, r.water_hand, "
     "       v.version_no, v.name, v.knead_slow_min, v.knead_fast_min, v.note, v.note_display, "
     "       v.dough_temp_c, v.knead_rise_k, "
     "       v.created_at AS version_created_at, v.frozen_at, g.name AS group_name "
@@ -416,6 +417,8 @@ def get_recipe(conn: sqlite3.Connection, recipe_id: int, include_internal: bool 
         # aus Vorrat (docs/aus-vorrat.md AV-1, AV-3)
         "from_stock": bool(row["from_stock"]),
         "stock_tolerance_g": row["stock_tolerance_g"],
+        # Wasser-Fenster (docs/konzept-wasser-anbindung.md 8): Wasser bewusst von Hand
+        "water_hand": bool(row["water_hand"]),
         "versions": _versions(conn, recipe_id, row["current_version_id"]),
         "usage": use,
     }
@@ -830,6 +833,8 @@ def save_in_tx(conn: sqlite3.Connection, recipe_id: int, data: dict, *, revision
         header_old["group_id"], header_new["group_id"] = row["group_id"], group_id
     if "internal_note" in data and clean["internal_note"] != row["internal_note"]:
         header_old["internal_note"], header_new["internal_note"] = row["internal_note"], clean["internal_note"]
+    if clean["dough_temp_c"] is not None and row["water_hand"]:     # Soll-Teigtemperatur = Automatik (Wasser-Fenster)
+        header_old["water_hand"], header_new["water_hand"] = 1, 0
 
     # Inhalt der Version
     if clean["name"] != stored["name"]:
@@ -878,6 +883,44 @@ def save_in_tx(conn: sqlite3.Connection, recipe_id: int, data: dict, *, revision
     if result == "unchanged" and header_new:
         message = "Gespeichert."
     return {"result": result, "message": message}
+
+
+def set_water_automatic(conn: sqlite3.Connection, recipe_id: int, temp_c: float, *, source: str = "system") -> dict:
+    """Wasser-Fenster (docs/konzept-wasser-anbindung.md 8): Automatik mit Soll-Teigtemperatur am Rezept.
+
+    Die Temperatur gehört zur Version. Eine schon gewogene Version bleibt unverändert, es entsteht eine neue
+    (K4); sonst wird die aktuelle überschrieben. Der Schalter „Wasser von Hand“ wird ausgeschaltet.
+    Eigene Transaktion beim Aufrufer; liefert ``{"version_no", "new_version", "dough_temp_c"}``.
+    """
+    clean = _decimal({"dough_temp_c": temp_c}, "dough_temp_c", "Soll-Teigtemperatur", 5, 45, "°C")
+    if clean is KEEP or clean is None:
+        raise ValidationError("Soll-Teigtemperatur fehlt.", field="dough_temp_c")
+    row = _fetch(conn, recipe_id)
+    if row["archived"]:
+        raise ConflictError("Das Rezept ist archiviert.", code="archived")
+    version_id = row["current_version_id"]
+    content = _stored_content(conn, version_id)
+    new_version = False
+    version_no = row["version_no"]
+    if content["dough_temp_c"] != clean:
+        content["dough_temp_c"] = clean
+        if row["frozen_at"] is not None:
+            version_no = conn.execute("SELECT MAX(version_no) + 1 FROM recipe_version WHERE recipe_id = ?",
+                                      (recipe_id,)).fetchone()[0]
+            new_id = _insert_version(conn, recipe_id, version_no, content)
+            conn.execute("UPDATE recipe SET current_version_id = ? WHERE id = ?", (new_id, recipe_id))
+            _log(conn, "new_version", recipe_id, {"version_no": row["version_no"]},
+                 {"version_no": version_no, **content}, source)
+            new_version = True
+        else:
+            _overwrite_version(conn, version_id, content)
+            _log(conn, "update", recipe_id, {"version_no": row["version_no"], "dough_temp_c": row["dough_temp_c"]},
+                 {"version_no": row["version_no"], "dough_temp_c": clean}, source)
+        conn.execute("UPDATE recipe SET revision = revision + 1 WHERE id = ?", (recipe_id,))
+    if row["water_hand"]:
+        conn.execute("UPDATE recipe SET water_hand = 0 WHERE id = ?", (recipe_id,))
+        _log(conn, "update", recipe_id, {"planning": {"water_hand": True}}, {"planning": {"water_hand": False}}, source)
+    return {"version_no": version_no, "new_version": new_version, "dough_temp_c": clean}
 
 
 def save_recipe(conn: sqlite3.Connection, recipe_id: int, data: dict, *, revision, version_mode=None,
@@ -1462,6 +1505,11 @@ def set_planning_in_tx(conn: sqlite3.Connection, recipe_id: int, data: dict, *, 
     surcharge = row["weigh_surcharge_tenths"]
     from_stock = bool(row["from_stock"])
     stock_tol = row["stock_tolerance_g"]
+    water_hand = bool(row["water_hand"])
+    if "water_hand" in data:
+        if not isinstance(data["water_hand"], bool):
+            raise ValidationError("„Wasser von Hand“: ja oder nein.", field="water_hand")
+        water_hand = data["water_hand"]
     if "preproduce" in data:
         if not isinstance(data["preproduce"], bool):
             raise ValidationError("„darf vorproduziert werden“: ja oder nein.", field="preproduce")
@@ -1475,12 +1523,14 @@ def set_planning_in_tx(conn: sqlite3.Connection, recipe_id: int, data: dict, *, 
     if "stock_tolerance_g" in data:
         stock_tol = parse_stock_tolerance(data["stock_tolerance_g"])
     old = {"preproduce": bool(row["preproduce"]), "weigh_surcharge_tenths": row["weigh_surcharge_tenths"],
-           "from_stock": bool(row["from_stock"]), "stock_tolerance_g": row["stock_tolerance_g"]}
+           "from_stock": bool(row["from_stock"]), "stock_tolerance_g": row["stock_tolerance_g"],
+           "water_hand": bool(row["water_hand"])}
     new = {"preproduce": preproduce, "weigh_surcharge_tenths": surcharge, "from_stock": from_stock,
-           "stock_tolerance_g": stock_tol}
+           "stock_tolerance_g": stock_tol, "water_hand": water_hand}
     if old == new:
         return False
-    conn.execute("UPDATE recipe SET preproduce = ?, weigh_surcharge_tenths = ?, from_stock = ?, stock_tolerance_g = ? "
-                 "WHERE id = ?", (int(preproduce), surcharge, int(from_stock), stock_tol, recipe_id))
+    conn.execute("UPDATE recipe SET preproduce = ?, weigh_surcharge_tenths = ?, from_stock = ?, stock_tolerance_g = ?, "
+                 "water_hand = ? WHERE id = ?",
+                 (int(preproduce), surcharge, int(from_stock), stock_tol, int(water_hand), recipe_id))
     _log(conn, "update", recipe_id, {"planning": old}, {"planning": new}, source)
     return True

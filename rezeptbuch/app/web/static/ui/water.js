@@ -81,14 +81,41 @@
       wasOpen = open;
       const showDone = doneUntil && Date.now() < doneUntil;
       const show = open || showDone;
-      knob.classList.toggle("hidden", !show);
-      document.body.classList.toggle("water-on", !!show);
+      // Wasser-Fenster (0.10.70): Rezept noch nicht entschieden → fragen; „Hand“ gemerkt → Knopf „Automatik einrichten“
+      const choice = b && b.status === "running" && b.water ? b.water.choice : null;
+      if (choice === "ask" && !asked["c" + b.id]) { asked["c" + b.id] = true; setTimeout(() => ask(b, false), 0); }
+      const showHand = !show && choice === "hand";
+      knob.classList.toggle("hidden", !(show || showHand));
+      document.body.classList.toggle("water-on", !!(show || showHand));
+      if (showHand) {
+        knob.textContent = "Wasser: von Hand · Automatik einrichten";
+        knob.className = "water-knob keep";
+        knob.onclick = () => ask(b, true);
+        return;
+      }
       if (!show) return;
       if (showDone) { knob.textContent = "Wasser fertig ✓"; knob.className = "water-knob keep done"; knob.onclick = null; return; }
       const l = look(o);
       knob.textContent = l.text;
       knob.className = "water-knob keep " + l.cls;
       knob.onclick = () => press(b, o, l.action, knob);
+    }
+
+    // Wasser-Fenster beim Teigstart (docs/konzept-wasser-anbindung.md 8): Hand oder Automatik, am Rezept gemerkt
+    async function ask(b, again) {
+      const buttons = again
+        ? [{ label: "Abbrechen", value: false }, { label: "Automatik einrichten", value: "auto", kind: "primary" }]
+        : [{ label: "Jetzt nicht", value: false }, { label: "Von Hand", value: "hand" },
+           { label: "Automatik", value: "auto", kind: "primary" }];
+      const c = await RB.dialog({ title: "Wasser", buttons: buttons, text: again
+        ? "Dieses Rezept steht auf „Wasser von Hand“. Jetzt Automatik einrichten? Die Soll-Teigtemperatur wird am Rezept gespeichert."
+        : "Für dieses Rezept ist beim Wasser noch nichts eingestellt. Von Hand wiegen oder per Automatik dosieren? Die Wahl wird am Rezept gemerkt." });
+      if (c === "hand") { await opts.act(null, "batches/" + b.id + "/water-choice", { station: st, mode: "hand" }); return; }
+      if (c !== "auto") return;
+      const v = await RB.numpad({ title: "Soll-Teigtemperatur?", unit: "°C", decimal: true, max: 4, cancelLabel: "Zurück",
+        text: "Gewünschte Temperatur des fertigen Teigs. Sie wird am Rezept gespeichert (z. B. 26)." });
+      if (v === null || v === "") { await ask(b, again); return; }
+      await opts.act(null, "batches/" + b.id + "/water-choice", { station: st, mode: "auto", temp_c: v }, 1000);
     }
 
     // Große Fläche, wenn die Wasserzeile die aktuelle Zutat ist (alles andere ist erledigt)

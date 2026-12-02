@@ -66,6 +66,17 @@ def water_action(batch_id: int, request: Request, payload: dict = Body(...), db:
     return service.batch_view(db, batch_id, link.live(batch_id))
 
 
+@router.post("/batches/{batch_id}/water-choice")
+def water_choice(batch_id: int, request: Request, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
+    """Wasser-Fenster beim Teigstart: Hand (Rezept merkt es) oder Automatik mit Soll-Teigtemperatur."""
+    link = get_water(request)
+    name = db.execute("SELECT s.name FROM batch b JOIN station s ON s.id = b.owner_station_id WHERE b.id = ?",
+                      (batch_id,)).fetchone()
+    service.choose(db, batch_id, payload, link.client, station_name=name["name"] if name else None)
+    link.broadcast({"type": "batch", "batch_id": batch_id, "event": "water"})
+    return service.batch_view(db, batch_id, link.live(batch_id)) or {"order": None, "temp": None, "choice": None}
+
+
 @router.post("/batches/{batch_id}/dough-temp")
 def dough_temp(batch_id: int, request: Request, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
     data = service.record_end_temp(db, batch_id, payload)
