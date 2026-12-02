@@ -68,7 +68,22 @@ CREATE TABLE IF NOT EXISTS steps (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS steps_strand ON steps(strand, valid, id);
+-- 0.1.5: water orders from the recipe server (queue like a printer)
+CREATE TABLE IF NOT EXISTS orders (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,   -- order of arrival
+    id TEXT NOT NULL UNIQUE,                 -- id given by the recipe server
+    dough TEXT, station TEXT,
+    volume_l REAL NOT NULL, target_c REAL,
+    status TEXT NOT NULL,          -- wartet | laeuft | fertig | gestoppt | fehler | verworfen
+    run_id INTEGER,
+    message TEXT,                  -- translation key on fehler/gestoppt
+    result TEXT,                   -- JSON
+    created_at REAL NOT NULL, finished_at REAL
+);
+CREATE INDEX IF NOT EXISTS orders_status ON orders(status, seq);
 """
+
+ORDER_ACTIVE = ("wartet", "laeuft")
 
 
 class Store:
@@ -265,6 +280,58 @@ class Store:
             out[key] = json.loads(out[key]) if out[key] else None
         out["steps"] = [dict(s) for s in steps]
         return out
+
+    # ---- orders (0.1.5) ---------------------------------------------------
+    @staticmethod
+    def _order(row) -> dict:
+        out = dict(row)
+        out["result"] = json.loads(out["result"]) if out["result"] else None
+        return out
+
+    def add_order(self, order_id: str, dough: str | None, station: str | None,
+                  volume: float, target: float | None) -> dict:
+        with self.lock, self.db:
+            self.db.execute("INSERT INTO orders (id, dough, station, volume_l, target_c, status,"
+                            " created_at) VALUES (?, ?, ?, ?, ?, 'wartet', ?)",
+                            (order_id, dough, station, volume, target, self.clock()))
+        return self.order(order_id)
+
+    def order(self, order_id: str) -> dict | None:
+        with self.lock:
+            row = self.db.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        return self._order(row) if row else None
+
+    def order_by_run(self, run_id: int) -> dict | None:
+        with self.lock:
+            row = self.db.execute("SELECT * FROM orders WHERE run_id = ?", (run_id,)).fetchone()
+        return self._order(row) if row else None
+
+    def active_orders(self) -> list[dict]:
+        with self.lock:
+            rows = self.db.execute("SELECT * FROM orders WHERE status IN (?, ?) ORDER BY seq",
+                                   ORDER_ACTIVE).fetchall()
+        return [self._order(r) for r in rows]
+
+    def update_order(self, order_id: str, **values) -> None:
+        if "result" in values and values["result"] is not None:
+            values["result"] = json.dumps(values["result"])
+        sets = ", ".join(f"{k} = ?" for k in values)
+        with self.lock, self.db:
+            self.db.execute(f"UPDATE orders SET {sets} WHERE id = ?", list(values.values()) + [order_id])
+
+    def fail_running_orders(self) -> int:
+        """After a restart no order can still be running."""
+        with self.lock, self.db:
+            cur = self.db.execute("UPDATE orders SET status = 'fehler', message = 'restart_during_run',"
+                                  " finished_at = ? WHERE status = 'laeuft'", (self.clock(),))
+            return cur.rowcount
+
+    def purge_orders(self, older_than_s: float) -> int:
+        """Finished orders are kept a while so the recipe server can fetch the result."""
+        with self.lock, self.db:
+            cur = self.db.execute("DELETE FROM orders WHERE status NOT IN (?, ?) AND finished_at < ?",
+                                  (*ORDER_ACTIVE, self.clock() - older_than_s))
+            return cur.rowcount
 
     def runs(self, limit: int = 50) -> list[dict]:
         with self.lock:

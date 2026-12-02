@@ -95,7 +95,16 @@ tr.mark td { font-weight: 600; background: var(--line); }
   border-top: 2px solid var(--s-line); }
 .st-keys button { flex: 1; min-height: 10vh; font-size: 3.4vh; font-weight: 700; }
 .st-keys #st-menu { flex: 0 0 16vw; }
-.st-keys button.blink { animation: st-blink 1s steps(2, start) infinite; }
+/* 0.1.5 Aufträge vom Rezeptserver (Warteschlange) */
+.st-queue { margin: 1vh 2vw 0; padding: .8vh 1.2vw; background: var(--s-panel); border: 2px solid var(--s-line); border-radius: var(--s-r); }
+.st-queue h3 { margin: 0 0 .6vh; font-size: 1rem; color: var(--s-muted); }
+.st-q { display: flex; align-items: center; gap: 1vw; padding: .5vh 0; border-top: 1px solid var(--s-track); flex-wrap: wrap; }
+.st-q:first-of-type { border-top: 0; }
+.st-q .what { flex: 1 1 16rem; font-weight: 600; }
+.st-q .what small { display: block; font-weight: 400; color: var(--s-muted); }
+.st-q.first .what { color: var(--s-accent); }
+.st-q button { padding: .6vh 1.2vw; }
+.st-q button.blink, .st-keys button.blink { animation: st-blink 1s steps(2, start) infinite; }
 @keyframes st-blink { 50% { filter: brightness(1.35); box-shadow: 0 0 0 .6vh rgba(31, 95, 191, .35); } }
 .pad-back { position: fixed; inset: 0; background: rgba(20, 25, 30, .55); display: flex; align-items: center;
   justify-content: center; z-index: 50; }

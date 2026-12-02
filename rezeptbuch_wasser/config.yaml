@@ -1,7 +1,7 @@
 name: HA-Rezeptbuch Wasser
-version: "0.1.4"
+version: "0.1.5"
 slug: rezeptbuch_wasser
-description: Dosiert Wasser nach Menge und Zieltemperatur über ein Ventil in Home Assistant (Stufe 1)
+description: Dosiert Wasser nach Menge und Zieltemperatur über ein Ventil in Home Assistant (Stufe 1, Aufträge vom Rezeptserver)
 url: https://github.com/mrui1987-prog/ha-rezeptbuch
 arch:
   - aarch64
