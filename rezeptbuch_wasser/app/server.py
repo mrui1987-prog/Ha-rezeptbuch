@@ -6,6 +6,7 @@ the add-on has no open port. All answers are JSON except the page itself.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import re
@@ -18,11 +19,16 @@ from .config import (STRANDS, SECONDS_PLACEHOLDER, ConfigError, export_document,
                      parse_import)
 from .engine import EngineError
 from .ha_client import HAError
+from .orders import OrderError
 
 log = logging.getLogger(__name__)
 
 PORT = 8101
 INGRESS_PEERS = {"172.30.32.2", "127.0.0.1", "::1"}
+# 0.1.5: the recipe server (add-on 1) calls the order API over the internal
+# Home Assistant network (hostname ebca0349-rezeptbuch-wasser, port 8101).
+ADDON_NET = ipaddress.ip_network("172.30.32.0/23")
+ORDER_PATHS = re.compile(r"/api/(lieferbereich|auftrag|auftraege|auftrag/[^/]+(/weiter|/verwerfen)?)")
 STATIC = Path(__file__).resolve().parent / "static"
 STATIC_FILES = {"app.js": "text/javascript; charset=utf-8",
                 "style.css": "text/css; charset=utf-8"}
@@ -52,10 +58,13 @@ def hcu_timer_for(state: dict | None) -> dict | None:
 
 
 class App:
-    def __init__(self, store, engine, ha, lang: str = "de", peers: set | None = INGRESS_PEERS):
+    def __init__(self, store, engine, ha, lang: str = "de", peers: set | None = INGRESS_PEERS,
+                 orders=None, addon_net=ADDON_NET):
         self.store = store
         self.engine = engine
         self.ha = ha
+        self.orders = orders
+        self.addon_net = addon_net
         self.lang = lang if lang in i18n.LANGS else "de"
         self.peers = peers
 
@@ -147,6 +156,42 @@ class App:
             b = self._obj(body)
             run_id = self.engine.manual_calibration(b.get("strand"), b.get("seconds"), b.get("kg"))
             return 200, {"run_id": run_id, "strands": self.store.strands()}
+        if self.orders is not None and path.startswith("/api/") and ORDER_PATHS.fullmatch(path):
+            return self._order_route(method, path, query, body)
+        raise HttpError(404, "not_found")
+
+    def peer_allowed(self, ip: str, path: str) -> bool:
+        """Ingress for everything; the add-on network only for the order API (0.1.5)."""
+        if self.peers is None or ip in self.peers:
+            return True
+        if self.addon_net is None or not ORDER_PATHS.fullmatch(path):
+            return False
+        try:
+            return ipaddress.ip_address(ip) in self.addon_net
+        except ValueError:
+            return False
+
+    # ---- 0.1.5: water orders from the recipe server ------------------------
+    def _order_route(self, method: str, path: str, query: dict, body) -> tuple[int, object]:
+        if method == "GET" and path == "/api/lieferbereich":
+            raw = (query.get("menge_l") or [""])[0]
+            try:
+                volume = float(raw.replace(",", ".")) if raw else None
+            except ValueError:
+                raise HttpError(400, "order_invalid", field="menge_l")
+            return 200, self.orders.supply_range(volume)
+        if method == "GET" and path == "/api/auftraege":
+            return 200, {"auftraege": self.orders.queue()}
+        if method == "POST" and path == "/api/auftrag":
+            new, order = self.orders.submit(self._obj(body))
+            return (201 if new else 200), order
+        m = re.fullmatch(r"/api/auftrag/([^/]+)(/weiter|/verwerfen)?", path)
+        if m and method == "GET" and not m.group(2):
+            return 200, self.orders.get(m.group(1))
+        if m and method == "POST" and m.group(2) == "/weiter":
+            return 200, self.orders.step(m.group(1), self._obj(body).get("schritt"))
+        if m and method == "POST" and m.group(2) == "/verwerfen":
+            return 200, self.orders.discard(m.group(1))
         raise HttpError(404, "not_found")
 
     def _idle(self) -> None:
@@ -213,12 +258,11 @@ class Handler(BaseHTTPRequestHandler):
                                       "text": i18n.t(key, self.app.lang, **params)}})
 
     def _dispatch(self, method: str):
-        peers = self.app.peers
-        if peers is not None and self.client_address[0] not in peers:
-            self._error(403, "bad_request")
-            return
         url = urlsplit(self.path)
         path = url.path
+        if not self.app.peer_allowed(self.client_address[0], path):
+            self._error(403, "bad_request")
+            return
         if method == "GET" and path in ("/", "/index.html"):
             self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
             return
@@ -246,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
         try:
             status, payload = self.app.handle(method, path, parse_qs(url.query), body)
-        except HttpError as exc:
+        except (HttpError, OrderError) as exc:
             self._error(exc.status, exc.key, **exc.params)
             return
         except EngineError as exc:

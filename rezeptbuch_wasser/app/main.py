@@ -13,6 +13,7 @@ from .engine import Engine
 from .ha_client import HAClient
 from .localtime import setup_timezone
 from .mixing import plan
+from .orders import Orders
 from .server import PORT, App, make_server
 from .store import Store
 
@@ -44,9 +45,12 @@ def main(argv: list[str] | None = None) -> int:
     stale = store.fail_running()
     if stale:
         log.warning("%s Lauf/Läufe beim Neustart als Fehler markiert", stale)
+    lost = store.fail_running_orders()
+    if lost:
+        log.warning("%s Wasserauftrag/-aufträge beim Neustart als Fehler markiert", lost)
     ha = HAClient()
     engine = Engine(store, ha, lang=lang)
-    app = App(store, engine, ha, lang=lang)
+    app = App(store, engine, ha, lang=lang, orders=Orders(store, engine))
     server = make_server(app)
 
     def on_term(signum, frame):  # add-on stops: close a valve that might be open

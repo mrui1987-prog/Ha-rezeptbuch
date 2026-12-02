@@ -174,7 +174,11 @@ class Engine:
     def preview(self, volume, target) -> dict:
         return self._plan(self.store.config(), volume, target)
 
-    def start_dose(self, volume, target=None, confirm: bool = False) -> int:
+    def start_dose(self, volume, target=None, confirm: bool = False,
+                   on_created: Callable[[int], None] | None = None,
+                   on_finish: Callable[[int, str, dict | None], None] | None = None) -> int:
+        """Start a dosing run. 0.1.5: ``on_created(run_id)`` is called before the run
+        starts, ``on_finish(run_id, status, result)`` after it ended (order queue)."""
         cfg = self.store.config()
         if cfg["mode"] == "calc_only":
             raise EngineError("mode_calc_only")
@@ -185,8 +189,16 @@ class Engine:
         if p["needs_confirm"] and not confirm:
             raise EngineError("confirm_required")
         self._claim(cfg)
-        run_id = self.store.create_run("dose", cfg["mode"], volume, target, p)
-        self.spawn(lambda: self._guard(run_id, lambda: self._dose(run_id, cfg, p)))
+        try:
+            run_id = self.store.create_run("dose", cfg["mode"], volume, target, p)
+            if on_created:
+                on_created(run_id)
+        except Exception:
+            with self._lock:
+                self._busy = False
+                self._status = {"state": "idle"}
+            raise
+        self.spawn(lambda: self._guard(run_id, lambda: self._dose(run_id, cfg, p), on_finish))
         return run_id
 
     def start_probe(self, strand: str, seconds) -> int:
@@ -359,7 +371,8 @@ class Engine:
         if state == "unknown":
             raise EngineError("valve_unknown")
 
-    def _guard(self, run_id: int, fn: Callable[[], dict]) -> None:
+    def _guard(self, run_id: int, fn: Callable[[], dict],
+               on_finish: Callable[[int, str, dict | None], None] | None = None) -> None:
         try:
             result = fn() or {}
             self.store.finish_run(run_id, "done", None, result)
@@ -383,6 +396,12 @@ class Engine:
                 self._busy = False
                 self._stop.clear()
                 self._ack.clear()
+            if on_finish:
+                last = self._last or {}
+                try:
+                    on_finish(run_id, last.get("status", "error"), last.get("result"))
+                except Exception:  # noqa: BLE001 – the queue must never break a run
+                    log.exception("Auftrag zu Lauf %s nicht abschließbar", run_id)
 
     def _set(self, **status) -> None:
         with self._lock:

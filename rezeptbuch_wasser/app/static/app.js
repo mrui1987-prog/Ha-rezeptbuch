@@ -99,6 +99,7 @@ async function pollStatus() {
     $("btn-unlock").classList.toggle("hidden", !st.locked);
     $("btn-stop").disabled = !st.busy;
     stRenderStatus(st);
+    stQueue();
     if (st.locked) showBanner(T("locked"));
     else if (INFO.configured) showBanner("");
     if (st.last) {
@@ -899,6 +900,54 @@ async function stStart() {
       confirm: ST.plan.needs_confirm === true });
     ST.lastRunShown = null;
   } catch (e) { fail(e); }
+}
+
+// 0.1.5: Aufträge vom Rezeptserver – Warteschlange wie beim Drucker
+async function stQueue() {
+  let list = [];
+  try { list = (await api("GET", "api/auftraege")).auftraege || []; } catch (e) { return; }
+  const box = $("st-queue");
+  const sig = JSON.stringify(list.map((o) => [o.id, o.zustand, o.platz, o.blockiert, o.strang]));
+  if (sig === stQueue.sig) return;
+  stQueue.sig = sig;
+  box.textContent = "";
+  box.classList.toggle("hidden", !list.length);
+  if (!list.length) return;
+  const h = document.createElement("h3");
+  h.textContent = T("st_queue");
+  box.appendChild(h);
+  for (const o of list) {
+    const row = document.createElement("div");
+    row.className = "st-q" + (o.platz === 1 ? " first" : "");
+    const what = document.createElement("div");
+    what.className = "what";
+    const temp = o.temp_c != null ? " · " + fmt(o.temp_c, 1) + " °C" : "";
+    what.textContent = T("st_place", { n: o.platz }) + " · " + (o.teig || o.id) + " · " + fmt(o.menge_l, 2) + " l" + temp;
+    const sm = document.createElement("small");
+    sm.textContent = [o.station, T("z_" + o.zustand) + (o.strang ? " (" + T("strand_" + o.strang) + ")" : ""),
+      o.blockiert ? T("st_blocked") : ""].filter(Boolean).join(" · ");
+    what.appendChild(sm);
+    row.appendChild(what);
+    const id = encodeURIComponent(o.id);
+    if (o.zustand === "bereit") {
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "go" + (o.blockiert ? "" : " blink");
+      go.disabled = !!o.blockiert;
+      go.textContent = T("st_auto");
+      go.onclick = () => api("POST", "api/auftrag/" + id + "/weiter", { schritt: "start" })
+        .then(() => { ST.lastRunShown = null; stQueue.sig = null; }).catch(fail);
+      row.appendChild(go);
+    }
+    if (o.zustand === "wartet" || o.zustand === "bereit") {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = T("st_discard");
+      del.onclick = () => api("POST", "api/auftrag/" + id + "/verwerfen").then(() => { stQueue.sig = null; }).catch(fail);
+      row.appendChild(del);
+    }
+    box.appendChild(row);
+  }
 }
 
 // Zahlenfeld (statt Tastatur, wie an der Station)
