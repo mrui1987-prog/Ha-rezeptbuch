@@ -29,6 +29,7 @@ from .models import (
     MAX_NAME,
     VERSION_MODES,
     _decimal,
+    whole_number,
     validate_batch_sizes,
     validate_piece_weights,
     validate_recipe,
@@ -885,25 +886,34 @@ def save_in_tx(conn: sqlite3.Connection, recipe_id: int, data: dict, *, revision
     return {"result": result, "message": message}
 
 
-def set_water_automatic(conn: sqlite3.Connection, recipe_id: int, temp_c: float, *, source: str = "system") -> dict:
-    """Wasser-Fenster (docs/konzept-wasser-anbindung.md 8): Automatik mit Soll-Teigtemperatur am Rezept.
+def set_water_automatic(conn: sqlite3.Connection, recipe_id: int, temp_c: float, *, knead_slow_min=None,
+                        knead_fast_min=None, source: str = "system") -> dict:
+    """Wasser-Fenster (docs/konzept-wasser-fenster.md): Automatik mit Soll-Teigtemperatur am Rezept.
 
-    Die Temperatur gehört zur Version. Eine schon gewogene Version bleibt unverändert, es entsteht eine neue
-    (K4); sonst wird die aktuelle überschrieben. Der Schalter „Wasser von Hand“ wird ausgeschaltet.
-    Eigene Transaktion beim Aufrufer; liefert ``{"version_no", "new_version", "dough_temp_c"}``.
+    Fehlt dem Rezept die Knetzeit, fragt die Station sie mit ab (docs/konzept-knetwaerme.md, Michael 04.12.2026);
+    sie wird nur übernommen, wenn das Rezept noch keine hat. Temperatur und Knetzeit gehören zur Version: Eine schon
+    gewogene Version bleibt unverändert, es entsteht **eine** neue (K4); sonst wird die aktuelle überschrieben.
+    Der Schalter „Wasser von Hand“ wird ausgeschaltet. Eigene Transaktion beim Aufrufer; liefert
+    ``{"version_no", "new_version", "dough_temp_c", "knead"}`` mit ``knead`` = (langsam, schnell) der neuen Version.
     """
     clean = _decimal({"dough_temp_c": temp_c}, "dough_temp_c", "Soll-Teigtemperatur", 5, 45, "°C")
     if clean is KEEP or clean is None:
         raise ValidationError("Soll-Teigtemperatur fehlt.", field="dough_temp_c")
+    slow = whole_number(knead_slow_min, "knead_slow_min", "Knetzeit langsam", maximum=60)
+    fast = whole_number(knead_fast_min, "knead_fast_min", "Knetzeit schnell", maximum=60)
     row = _fetch(conn, recipe_id)
     if row["archived"]:
         raise ConflictError("Das Rezept ist archiviert.", code="archived")
     version_id = row["current_version_id"]
     content = _stored_content(conn, version_id)
+    before = dict(content)
+    content["dough_temp_c"] = clean
+    if not (content["knead_slow_min"] or content["knead_fast_min"]) and (slow or fast):
+        content["knead_slow_min"], content["knead_fast_min"] = slow or 0, fast or 0
     new_version = False
     version_no = row["version_no"]
-    if content["dough_temp_c"] != clean:
-        content["dough_temp_c"] = clean
+    if content != before:
+        changed = {k: content[k] for k in ("dough_temp_c", "knead_slow_min", "knead_fast_min") if content[k] != before[k]}
         if row["frozen_at"] is not None:
             version_no = conn.execute("SELECT MAX(version_no) + 1 FROM recipe_version WHERE recipe_id = ?",
                                       (recipe_id,)).fetchone()[0]
@@ -914,13 +924,14 @@ def set_water_automatic(conn: sqlite3.Connection, recipe_id: int, temp_c: float,
             new_version = True
         else:
             _overwrite_version(conn, version_id, content)
-            _log(conn, "update", recipe_id, {"version_no": row["version_no"], "dough_temp_c": row["dough_temp_c"]},
-                 {"version_no": row["version_no"], "dough_temp_c": clean}, source)
+            _log(conn, "update", recipe_id, {"version_no": row["version_no"], **{k: before[k] for k in changed}},
+                 {"version_no": row["version_no"], **changed}, source)
         conn.execute("UPDATE recipe SET revision = revision + 1 WHERE id = ?", (recipe_id,))
     if row["water_hand"]:
         conn.execute("UPDATE recipe SET water_hand = 0 WHERE id = ?", (recipe_id,))
         _log(conn, "update", recipe_id, {"planning": {"water_hand": True}}, {"planning": {"water_hand": False}}, source)
-    return {"version_no": version_no, "new_version": new_version, "dough_temp_c": clean}
+    return {"version_no": version_no, "new_version": new_version, "dough_temp_c": clean,
+            "knead": (content["knead_slow_min"], content["knead_fast_min"])}
 
 
 def save_recipe(conn: sqlite3.Connection, recipe_id: int, data: dict, *, revision, version_mode=None,

@@ -5,6 +5,8 @@
 * Scherbeneis-Temperatur (−5 °C), Ersatzwerte T_min/T_max (17/40 °C), wenn das Wasser-Add-on nicht antwortet.
 * Backstubentemperatur für Zutaten ohne Lagerort-Temperatur und Startwert ΔT_K ohne Wert am Rezept
   (Vorschlag Claude – offen, 02.12.2026).
+* Knet-Erwärmung nach Knetzeit (Michael 04.12.2026): Startwert K je gewichteter Knetminute für die ersten
+  3 Teige eines Rezepts und Gewicht der schnellen Stufe (docs/konzept-knetwaerme.md).
 
 Werte in der Tabelle ``setting`` (nur geänderte), Lesen ohne PIN, Ändern mit PIN.
 """
@@ -22,7 +24,10 @@ NUMBERS: dict[str, tuple[float, float, float, str, str]] = {
     "water_t_min_c": (17.0, 0.0, 40.0, "Ersatzwert T_min (kältestes Wasser)", "°C"),
     "water_t_max_c": (40.0, 10.0, 80.0, "Ersatzwert T_max (wärmstes Wasser)", "°C"),
     "bakery_temp_c": (20.0, 0.0, 40.0, "Backstube (Zutaten ohne Lagerort-Temperatur)", "°C"),
-    "knead_rise_k": (6.0, -10.0, 30.0, "Startwert Knet-Erwärmung ΔT_K", "K"),
+    "knead_rise_k": (6.0, -10.0, 30.0, "Startwert Knet-Erwärmung ΔT_K (Rezepte ohne Knetzeit)", "K"),
+    # Knet-Erwärmung nach Knetzeit (docs/konzept-knetwaerme.md, Michael 04.12.2026)
+    "knead_rate_k_min": (0.3, 0.0, 3.0, "Startwert Knet-Erwärmung je Knetminute (erste 3 Teige)", "K/min"),
+    "knead_fast_weight": (3.0, 1.0, 10.0, "Gewicht schnelle Knetstufe (1 min schnell = n min langsam)", "×"),
 }
 MATERIALS = {"water_raw_material_id": "Dosierwasser = Rohstoff", "ice_raw_material_id": "Scherbeneis = Rohstoff"}
 
@@ -96,7 +101,7 @@ def save(conn: sqlite3.Connection, data) -> dict:
             if value is None or not low <= value <= high:
                 raise ValidationError(f"{label}: bitte eine Zahl von {low:g} bis {high:g} {unit} eingeben.",
                                       field=key, code="setting_invalid")
-            clean[key] = f"{round(value, 1):g}"
+            clean[key] = f"{round(value, 2):g}"
         else:
             raise ValidationError(f"Unbekannte Einstellung „{key}“.", field=key, code="unknown_setting")
     merged = load(conn)
