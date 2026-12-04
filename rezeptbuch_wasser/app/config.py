@@ -36,6 +36,8 @@ DEFAULT_LIMITS = {
     "warm_first_pct": 100.0,  # 0.1.3: warm part runs to this % first, 100 = off (no re-run)
     "warm_trim_min_l": 0.2,   # 0.1.3: re-run warm when at least this much is missing
     "flow_warn_pct": 0.0,     # 0.1.3: warn when the measured flow differs by more %, 0 = off
+    "min_part_l": 0.3,        # 0.1.6: smallest share per strand the valve doses
+    "small_part_mode": 0,     # 0.1.6: smaller share: 0 = leave out, 1 = add by hand, 2 = run anyway
 }
 
 DEFAULT_CONFIG = {
@@ -88,6 +90,8 @@ LIMIT_RANGES = {
     "warm_first_pct": (50.0, 100.0),
     "warm_trim_min_l": (0.05, 5.0),
     "flow_warn_pct": (0.0, 100.0),
+    "min_part_l": (0.0, 5.0),
+    "small_part_mode": (0, 2),
 }
 STRAND_RANGES = {
     "flow_lpm": (0.5, 100.0),

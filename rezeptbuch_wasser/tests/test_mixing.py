@@ -121,3 +121,52 @@ def test_mix_temperature():
     assert mix_temperature(10, 5, 40, 10) == pytest.approx(25)
     assert mix_temperature(10, 20, 40, 10) == pytest.approx(40)
     assert mix_temperature(0, 0, 40, 10) == 10
+
+
+# ---- 0.1.6: smallest share per strand ----------------------------------------------
+
+def _small_cfg(mode, min_part=0.3):
+    c = make_config("mixed_same_valve")
+    c["temps"] = {"cold": 17.2, "fixed": 40.0}
+    c["warm_source"] = {"type": "instant", "setpoint": 45.0, "power_kw": 18.0, "measured": 40.0}
+    c["limits"] = {"min_part_l": min_part, "small_part_mode": mode}
+    return validate_config(c)
+
+
+def _small_strands():
+    return strands(warm={"flow_lpm": 10.5, "preflow_l": 2.53})
+
+
+def test_small_cold_share_left_out_by_default():
+    p = plan(_small_cfg(0), _small_strands(), 9, 33.5)
+    assert [x["strand"] for x in p["parts"]] == ["warm"]
+    assert p["parts"][0]["litres"] == pytest.approx(9)
+    assert any(w["key"] == "small_dropped_cold" for w in p["warnings"])
+    assert not p["needs_confirm"]
+    assert p["t_expected"] == pytest.approx(33.5, abs=0.2)
+
+
+def test_small_cold_share_by_hand():
+    p = plan(_small_cfg(1), _small_strands(), 9, 33.5)
+    assert [x["strand"] for x in p["parts"]] == ["warm"]
+    assert p["by_hand"]["strand"] == "cold" and p["by_hand"]["litres"] < 0.3
+    assert any(w["key"] == "small_by_hand_cold" for w in p["warnings"])
+
+
+def test_small_share_run_anyway_keeps_old_behaviour():
+    p = plan(_small_cfg(2), _small_strands(), 9, 33.5)
+    assert [x["strand"] for x in p["parts"]] == ["warm", "cold"]
+    assert any(w["key"] == "cold_small" for w in p["warnings"])
+
+
+def test_small_share_confirm_when_temperature_off():
+    p = plan(_small_cfg(0, min_part=3.0), _small_strands(), 9, 30.0)
+    assert [x["strand"] for x in p["parts"]] == ["warm"]
+    assert p["needs_confirm"] and p["confirm"]["key"] == "small_temp_off"
+
+
+def test_small_warm_share_left_out():
+    s = strands(warm={"flow_lpm": 10.5, "preflow_l": 0.0})
+    p = plan(_small_cfg(0), s, 9, 17.5)
+    assert [x["strand"] for x in p["parts"]] == ["cold"]
+    assert any(w["key"] == "small_dropped_warm" for w in p["warnings"])
