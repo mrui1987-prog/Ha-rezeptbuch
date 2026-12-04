@@ -56,7 +56,7 @@
   #compact { position: fixed; inset: 0; z-index: 30; background: #20262d; color: #fff; display: flex; flex-direction: column;
     padding: 2vh 1.6vw; gap: 2vh; }
   /* 0.10.10 (Michael 21:43): Tasten oben wie in der normalen Ansicht, dafür Grobbalken etwas niedriger */
-  #compact .c-top { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1vw; }
+  #compact .c-top { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1vw; }
   #compact .c-top button { font-size: 3.2vh; min-height: 13vh; padding: 0 1vw; font-weight: 700; line-height: 1.15; }
   #compact .c-top button:not(.go):not(.skip) { background: #3a434d; border-color: #5b6672; color: #fff; }
   #compact .c-info { position: absolute; left: 2.4vw; right: 2.4vw; top: 1.6vh; display: flex; justify-content: space-between;
@@ -115,7 +115,7 @@
   .xv.dark .xv-fnote { color: #ffd978; }
   .xv-fnote.hidden { display: none; }
   .xv-next { margin-top: auto; font-size: 2.8vh; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .xv-keys { grid-area: keys; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .8vw; padding-left: .8vw; }
+  .xv-keys { grid-area: keys; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .8vw; padding-left: .8vw; }
   /* Fokus dunkel */
   .xv.dark { background: #20262d; color: #fff; }
   .xv.dark .xv-head, .xv.dark .xv-list, .xv.dark .xv-main { background: #2c343d; }
@@ -162,6 +162,7 @@
   @keyframes water-blink { to { background: #3ddc5a; color: #10361a; } }
   body.water-on #date, body.water-on #weather { visibility: hidden; }
   body.water-on #compact .c-top { margin-left: 24.5vw; }
+  .xv-keys button, #compact .c-top button { min-width: 0; overflow-wrap: break-word; }   /* 0.10.74: nicht aus dem Bild laufen */
   #bottom { grid-area: bottom; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .6vw; padding: 1vh .8vw;
     background: #d5d9dd; }
   /* 0.10.74: Tasten schrumpfen statt aus dem Bild zu laufen (mit „Wasserstation“ fiel „Menü“ rechts heraus) */
