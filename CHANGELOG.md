@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.76 – Fix: Taste „Wasserstation“ wechselt weich und findet die Seite
+- Meldung Michael 04.12.2026: Der Sprung lud die ganze Seite neu und landete im Rezeptbuch, weil `/hassio/ingress/…` in diesem Home Assistant 404 gibt. Standardpfad jetzt `/app/<Add-on>_rezeptbuch_wasser`.
+- Der Wechsel läuft im laufenden Home Assistant (History-Wechsel mit `location-changed`) statt mit Neuladen; wo das nicht geht, bleibt der alte Sprung als Rückfall.
+
 ## 0.10.75 – Knet-Erwärmung nach Knetzeit statt fester ΔT_K
 - Wunsch Michael 04.12.2026 (docs/konzept-knetwaerme.md). Migration 0021 (`dough_temperature.knead_min`, `knead_rate`, `learned_rate`).
 - Mit Knetzeit am Rezept: ΔT_K = Rate (K je Knetminute) × (langsam + Gewicht × schnell). Gewicht der schnellen Stufe einstellbar (Vorgabe 3).

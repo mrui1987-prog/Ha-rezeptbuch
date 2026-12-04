@@ -42,13 +42,13 @@ def water_url() -> str:
 
 
 def panel_path() -> str:
-    """Pfad der Wasserstation in der HA-Oberfläche (Ingress-Panel), z. B. ``/hassio/ingress/ebca0349_rezeptbuch_wasser``."""
+    """Pfad der Wasserstation in der HA-Oberfläche (Ingress-Panel), z. B. ``/app/ebca0349_rezeptbuch_wasser``."""
     path = (load_options().get("water_panel") or os.environ.get("REZEPTBUCH_WATER_PANEL") or "").strip()
     if path:
         return path
     host = socket.gethostname()                     # z. B. ebca0349-rezeptbuch
     prefix = host[:-len("-rezeptbuch")] if host.endswith("-rezeptbuch") else host.split("-", 1)[0]
-    return f"/hassio/ingress/{prefix}_rezeptbuch_wasser"
+    return f"/app/{prefix}_rezeptbuch_wasser"
 
 
 class WaterClient:

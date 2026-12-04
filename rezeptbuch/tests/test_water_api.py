@@ -31,7 +31,7 @@ def test_settings_start_button_cancel_and_temperature(client, auth, recipe, wate
                                                                         "ice_temp_c": "-5"})
     assert r.status_code == 200, r.text
     s = client.get("/api/v1/water-settings").json()
-    assert s["active"] and s["materials"][0]["raw_material"]["name"] == "Wasser" and s["panel"].startswith("/hassio/")
+    assert s["active"] and s["materials"][0]["raw_material"]["name"] == "Wasser" and s["panel"].startswith("/app/")
 
     order = client.post("/api/v1/orders", json={"recipe_id": recipe, "basis_type": "total", "value": 1620}).json()
     put(client, 700)

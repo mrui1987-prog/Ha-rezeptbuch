@@ -27,6 +27,13 @@
 
     function openStation() {
       if (!panel) { opts.info("Wasserstation nicht eingerichtet."); return; }
+      // 0.10.76: im laufenden Home Assistant wechseln (kein Neuladen der ganzen Seite); sonst Sprung wie bisher
+      try {
+        const top = window.top;
+        top.history.pushState(null, "", panel);
+        top.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+        return;
+      } catch (e) { /* anderer Ursprung: unten */ }
       try { window.top.location.href = panel; } catch (e) { location.href = panel; }
     }
 
