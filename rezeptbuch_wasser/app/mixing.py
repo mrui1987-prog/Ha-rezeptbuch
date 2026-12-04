@@ -142,12 +142,46 @@ def plan(cfg: dict, strands: dict, volume: float, target: float | None,
         warm_run = volume
         out["warnings"].append(msg("preflow_limits", preflow=round(preflow, 2)))
     cold_run = volume - warm_run
-    out["parts"].append(_part("warm", warm_run, warm_cal, limits, single=True))
+    hot_eff = warm_run - preflow
+    # 0.1.6 (Michael 04.12.): a share below the smallest dosable amount is left out
+    # (default), added by hand or run anyway – configurable under limits
+    mode_small = limits.get("small_part_mode", 0)
+    min_part = limits.get("min_part_l", 0.0)
+    by_hand = None
+    adjusted = False
+    if mode_small != 2 and min_part > 0:
+        if EPS < cold_run < min_part:
+            if mode_small == 0:
+                out["warnings"].append(msg("small_dropped_cold", litres=round(cold_run, 2)))
+                warm_run, hot_eff = volume, volume - preflow
+            else:
+                by_hand = {"strand": "cold", "litres": cold_run}
+                out["warnings"].append(msg("small_by_hand_cold", litres=round(cold_run, 2)))
+            cold_run = 0.0
+            adjusted = True
+        elif warm_run < min_part:
+            if mode_small == 0:
+                out["warnings"].append(msg("small_dropped_warm", litres=round(warm_run, 2)))
+                cold_run = volume
+            else:
+                by_hand = {"strand": "warm", "litres": warm_run}
+                out["warnings"].append(msg("small_by_hand_warm", litres=round(warm_run, 2)))
+                cold_run = volume - warm_run
+            warm_run, hot_eff = 0.0, 0.0
+            adjusted = True
+    if warm_run > EPS:
+        out["parts"].append(_part("warm", warm_run, warm_cal, limits, single=True))
     if cold_run > EPS:
         out["parts"].append(_part("cold", cold_run, strands["cold"], limits, single=False))
         if cold_run < limits["cup_hint_l"]:
             out["warnings"].append(msg("cold_small", litres=round(cold_run, 2)))
-    out["t_expected"] = mix_temperature(volume, warm_run - preflow, t_warm, t_cold)
+    if by_hand:
+        out["by_hand"] = {"strand": by_hand["strand"], "litres": round(by_hand["litres"], 3)}
+        hot_eff = hot_eff + (by_hand["litres"] if by_hand["strand"] == "warm" else 0.0)
+    out["t_expected"] = mix_temperature(volume, hot_eff, t_warm, t_cold)
+    if adjusted and abs(out["t_expected"] - target) > limits["fixed_tol_c"] + EPS:
+        out["needs_confirm"] = True
+        out["confirm"] = msg("small_temp_off", expected=round(out["t_expected"], 1), target=target)
     return _finish(out)
 
 

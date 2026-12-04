@@ -459,7 +459,7 @@ async function loadRuns() {
 // ---- setup wizard ---------------------------------------------------------------
 const LIMIT_KEYS = ["max_volume_l", "buffer_pct", "buffer_min_s", "stage1_share", "pause_min_s",
   "pause_timeout_s", "two_stage_min_l", "cup_hint_l", "fixed_tol_c", "avg_runs", "outlier_pct",
-  "lock_after", "poll_s", "close_retries", "close_retry_s", "warm_first_pct", "warm_trim_min_l", "flow_warn_pct"];
+  "lock_after", "poll_s", "close_retries", "close_retry_s", "warm_first_pct", "warm_trim_min_l", "flow_warn_pct", "min_part_l", "small_part_mode"];
 
 function filteredEntities() {
   return ENTITIES.filter((e) => (!FILTER.area || e.area === FILTER.area) && (!FILTER.device || e.device_id === FILTER.device));
@@ -521,11 +521,22 @@ function renderSetup() {
     const l = document.createElement("label");
     const s = document.createElement("span");
     s.textContent = T("lim_" + k);
-    const i = document.createElement("input");
-    i.type = "number";
-    i.step = "any";
+    let i;
+    if (k === "small_part_mode") {          // 0.1.6: choice instead of a number
+      i = document.createElement("select");
+      for (const v of [0, 1, 2]) {
+        const o = document.createElement("option");
+        o.value = String(v);
+        o.textContent = T("small_mode_" + v);
+        i.appendChild(o);
+      }
+    } else {
+      i = document.createElement("input");
+      i.type = "number";
+      i.step = "any";
+    }
     i.id = "lim-" + k;
-    i.value = cfg.limits[k];
+    i.value = String(cfg.limits[k]);
     l.append(s, i);
     lim.appendChild(l);
   }
@@ -676,7 +687,7 @@ async function saveSetup() {
     const limits = {};
     for (const k of LIMIT_KEYS) {
       const v = Number($("lim-" + k).value.replace(",", "."));
-      limits[k] = ["avg_runs", "lock_after", "close_retries"].includes(k) ? Math.round(v) : v;
+      limits[k] = ["avg_runs", "lock_after", "close_retries", "small_part_mode"].includes(k) ? Math.round(v) : v;
     }
     const mode = selectedMode();
     const cfg = {
