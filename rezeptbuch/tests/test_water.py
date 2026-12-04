@@ -427,4 +427,5 @@ def test_calc_doc_is_stored(conn, recipes, runner, hub, water, rm):
     row = conn.execute("SELECT * FROM dough_temperature WHERE batch_id = ?", (data["id"],)).fetchone()
     doc = json.loads(row["calc_json"])
     assert [p["name"] for p in doc["parts"]] == ["Weizenmehl 550", "Salz"]
-    assert doc["water_positions"] == [2] and doc["knead_source"] == "Startwert Rezept"
+    assert doc["water_positions"] == [2]
+    assert doc["knead_source"] == "0,26 K/min × 23 min, Startwert Rezept (0 von 3 Teigen gemessen)"   # 6 K ÷ (5 + 3 × 6)

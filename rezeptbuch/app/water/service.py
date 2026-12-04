@@ -6,6 +6,8 @@
   ``fehler``, ``verworfen`` → Wasserzeile wird gewogen (schon gelaufenes Wasser zählt als Teilmenge).
 * ``step`` / ``to_hand`` / ``discard`` – Wasser-Knopf und Teigabbruch.
 * ``record_end_temp`` – Teigendtemperatur nach der letzten Zutat, daraus ΔT_K lernen (Mittel der letzten 5).
+* Knet-Erwärmung nach Knetzeit (0.10.74, docs/konzept-knetwaerme.md): ΔT_K = Rate × (langsam + Gewicht × schnell);
+  die ersten 3 gemessenen Teige eines Rezepts mit dem Startwert, danach mit der eigenen Rate.
 """
 
 from __future__ import annotations
@@ -25,7 +27,8 @@ from .client import WaterRefused, WaterUnavailable
 
 log = logging.getLogger("rezeptbuch.water")
 
-LEARN_COUNT = 5                 # ΔT_K: Mittel der letzten 5 gemessenen Teige je Rezept
+LEARN_COUNT = 5                 # ΔT_K bzw. Rate: Mittel der letzten 5 gemessenen Teige je Rezept
+START_DOUGHS = 3                # Knetrate: die ersten 3 gemessenen Teige rechnen mit dem Startwert (Michael 04.12.)
 OUTLIER_K = 3.0                 # Abweichung vom Mittel der übrigen, ab der ein Wert als Ausreißer gilt
 ACTIVE = ("wartet", "bereit", "laeuft", "bereit_kalt")
 RUNNING = ("laeuft", "bereit_kalt")
@@ -63,6 +66,40 @@ def knead_for(conn: sqlite3.Connection, recipe_id: int, version_k: float | None,
     if version_k is not None:
         return float(version_k), "Startwert Rezept"
     return float(default_k), "Startwert Einstellung"
+
+
+def knead_minutes(slow, fast, fast_weight: float) -> float | None:
+    """Gewichtete Knetzeit = langsam + Gewicht × schnell; ``None`` ohne Knetzeit am Rezept."""
+    total = (slow or 0) + fast_weight * (fast or 0)
+    return float(total) if total > 0 else None
+
+
+def learned_rate(conn: sqlite3.Connection, recipe_id: int) -> tuple[float | None, int]:
+    """Eigene Rate des Rezepts (K je gewichteter Knetminute): ``(Mittel der letzten 5, Anzahl gemessener Teige)``.
+    Die Anzahl zählt alle gemessenen Teige mit Rate; das Mittel gilt erst ab ``START_DOUGHS``."""
+    count = conn.execute("SELECT COUNT(*) FROM dough_temperature WHERE recipe_id = ? AND learned_rate IS NOT NULL",
+                         (recipe_id,)).fetchone()[0]
+    if not count:
+        return None, 0
+    rows = conn.execute(
+        "SELECT learned_rate FROM dough_temperature WHERE recipe_id = ? AND learned_rate IS NOT NULL "
+        "ORDER BY measured_at DESC, batch_id DESC LIMIT ?", (recipe_id, LEARN_COUNT)).fetchall()
+    return round(sum(r[0] for r in rows) / len(rows), 4), count
+
+
+def rate_for(conn: sqlite3.Connection, recipe_id: int, start_rate: float, knead_min: float,
+             version_k: float | None = None) -> tuple[float, str]:
+    """Knetrate (docs/konzept-knetwaerme.md): die ersten 3 gemessenen Teige mit dem Startwert, danach eigener Wert.
+
+    Startwert: steht an der Rezeptversion ein Startwert ΔT_K, wird er auf die Knetzeit umgerechnet
+    (ΔT_K ÷ Knetminuten), sonst gilt der Startwert aus den Einstellungen (K je Knetminute)."""
+    mean, count = learned_rate(conn, recipe_id)
+    if mean is not None and count >= START_DOUGHS:
+        return mean, f"eigener Wert ({min(count, LEARN_COUNT)} Teige)"
+    seen = f"{count} von {START_DOUGHS} Teigen gemessen"
+    if version_k is not None and knead_min > 0:
+        return round(float(version_k) / knead_min, 4), f"Startwert Rezept ({seen})"
+    return float(start_rate), f"Startwert Einstellung ({seen})"
 
 
 # ---------------------------------------------------------------------------
@@ -132,7 +169,8 @@ def _candidate(conn, batch_id: int):
     if water_id is None:
         return None
     b = conn.execute(
-        "SELECT b.*, v.dough_temp_c, v.knead_rise_k, v.name AS recipe_name, o.recipe_id, r.water_hand "
+        "SELECT b.*, v.dough_temp_c, v.knead_rise_k, v.knead_slow_min, v.knead_fast_min, v.name AS recipe_name, "
+        "       o.recipe_id, r.water_hand "
         "FROM batch b JOIN production_order o ON o.id = b.order_id "
         "JOIN recipe r ON r.id = o.recipe_id "
         "JOIN recipe_version v ON v.id = b.recipe_version_id WHERE b.id = ?", (batch_id,)).fetchone()
@@ -161,7 +199,7 @@ def choice_state(conn, batch_id: int) -> str | None:
 
 
 def setup_batch(conn: sqlite3.Connection, batch_id: int, client, *, station_name: str | None = None,
-                dough_temp_c: float | None = None) -> dict | None:
+                dough_temp_c: float | None = None, knead: tuple | None = None) -> dict | None:
     """Nach dem Teigstart. Ohne Einstellung „Dosierwasser“, ohne Wasserzeile oder ohne Soll-Teigtemperatur
     (Rezept oder ``dough_temp_c`` aus dem Wasser-Fenster) bleibt alles wie bisher (Wasser wird gewogen).
     Steht das Rezept auf „Wasser von Hand“, gibt es keinen Auftrag."""
@@ -190,7 +228,15 @@ def setup_batch(conn: sqlite3.Connection, batch_id: int, client, *, station_name
     except WaterRefused as exc:
         reachable, reason = False, f"Wasser-Add-on lehnt ab ({exc.text or exc.key or exc.status}) – Wasser von Hand wiegen."
 
-    knead_k, knead_src = knead_for(conn, b["recipe_id"], b["knead_rise_k"], s["knead_rise_k"])
+    slow, fast = knead if knead is not None else (b["knead_slow_min"], b["knead_fast_min"])
+    knead_min = knead_minutes(slow, fast, s["knead_fast_weight"])
+    knead_rate = None
+    if knead_min is not None:                                  # ΔT_K nach Knetzeit (Michael 04.12.2026)
+        knead_rate, rate_src = rate_for(conn, b["recipe_id"], s["knead_rate_k_min"], knead_min, b["knead_rise_k"])
+        knead_k = round(knead_rate * knead_min, 2)
+        knead_src = f"{knead_rate:.2f} K/min × {knead_min:g} min, {rate_src}".replace(".", ",")
+    else:                                                      # ohne Knetzeit: fester Wert wie bisher
+        knead_k, knead_src = knead_for(conn, b["recipe_id"], b["knead_rise_k"], s["knead_rise_k"])
     parts, fixed_ice = _parts(conn, items, water_id, ice_id, s["bakery_temp_c"])
     p = calc.plan([calc.Part(x["mass_kg"], x["c"], x["temp_c"]) for x in parts], liquid_g / 1000,
                   float(target_c), knead_k, t_min, t_max, fixed_ice_kg=fixed_ice,
@@ -218,9 +264,11 @@ def setup_batch(conn: sqlite3.Connection, batch_id: int, client, *, station_name
                              (grams, grams, grams, item["id"]))
         conn.execute(
             "INSERT INTO dough_temperature (batch_id, recipe_id, target_c, knead_k, water_temp_c, water_l, ice_g, "
-            "t_min, t_max, range_source, expected_c, warning, calc_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "t_min, t_max, range_source, expected_c, warning, calc_json, knead_min, knead_rate) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (batch_id, b["recipe_id"], target_c, knead_k, p.water_temp_c, round(water_g / 1000, 3), ice_g,
-             t_min, t_max, source, p.expected_c, warning, json.dumps(calc_doc, ensure_ascii=False)))
+             t_min, t_max, source, p.expected_c, warning, json.dumps(calc_doc, ensure_ascii=False),
+             knead_min, knead_rate))
     result = {"water_temp_c": p.water_temp_c, "water_l": round(water_g / 1000, 3), "ice_g": ice_g,
               "warning": warning, "case": p.case}
     if water_g <= 0:
@@ -277,7 +325,12 @@ def batch_view(conn, batch_id: int, live: dict | None = None) -> dict | None:
     if w is None and t is None and choice is None:
         return None
     status = conn.execute("SELECT status FROM batch WHERE id = ?", (batch_id,)).fetchone()["status"]
-    out: dict = {"order": None, "temp": None, "choice": choice}
+    out: dict = {"order": None, "temp": None, "choice": choice, "knead_missing": False}
+    if choice is not None:                                     # Wasser-Fenster fragt dann auch die Knetzeit
+        v = conn.execute("SELECT v.knead_slow_min, v.knead_fast_min FROM batch b JOIN production_order o "
+                         "ON o.id = b.order_id JOIN recipe r ON r.id = o.recipe_id "
+                         "JOIN recipe_version v ON v.id = r.current_version_id WHERE b.id = ?", (batch_id,)).fetchone()
+        out["knead_missing"] = v is not None and not (v["knead_slow_min"] or v["knead_fast_min"])
     if w is not None:
         o = {"id": w["order_key"], "state": w["state"], "zustand": w["remote_state"], "volume_l": w["volume_l"],
              "temp_c": w["temp_c"], "actual_l": w["actual_l"], "message": w["message"],
@@ -293,6 +346,8 @@ def batch_view(conn, batch_id: int, live: dict | None = None) -> dict | None:
                        "warning": t["warning"], "t_min": t["t_min"], "t_max": t["t_max"],
                        "range_source": t["range_source"], "end_temp_c": t["end_temp_c"],
                        "learned_k": t["learned_k"], "skipped": bool(t["skipped"]),
+                       "knead_min": t["knead_min"], "knead_rate": t["knead_rate"], "learned_rate": t["learned_rate"],
+                       "knead_source": json.loads(t["calc_json"]).get("knead_source"),
                        "ask": status == "done" and t["end_temp_c"] is None and not t["skipped"]}
     return out
 
@@ -322,9 +377,12 @@ def choose(conn: sqlite3.Connection, batch_id: int, payload: dict, client, *, st
     temp = payload.get("temp_c")
     if temp is None or (isinstance(temp, str) and not temp.strip()):
         raise ValidationError("Soll-Teigtemperatur fehlt.", field="temp_c")
+    slow, fast = payload.get("knead_slow_min"), payload.get("knead_fast_min")
     with transaction(conn):
-        done = recipes.set_water_automatic(conn, recipe_id, temp, source=source)
-    setup_batch(conn, batch_id, client, station_name=station_name, dough_temp_c=done["dough_temp_c"])
+        done = recipes.set_water_automatic(conn, recipe_id, temp, knead_slow_min=slow, knead_fast_min=fast,
+                                           source=source)
+    setup_batch(conn, batch_id, client, station_name=station_name, dough_temp_c=done["dough_temp_c"],
+                knead=done["knead"])
     return "auto"
 
 
@@ -531,12 +589,15 @@ def record_end_temp(conn, batch_id: int, payload, *, now: str | None = None) -> 
         raise ValidationError("Teigendtemperatur bitte zwischen −10 und 60 °C.", field="temp_c")
     mix = actual_mix(conn, batch_id, t)
     learned = None if mix is None else round(end - mix, 2)
+    rate = round(learned / t["knead_min"], 4) if learned is not None and t["knead_min"] else None
     with transaction(conn):
-        conn.execute("UPDATE dough_temperature SET end_temp_c = ?, mix_temp_c = ?, learned_k = ?, measured_at = ? "
-                     "WHERE batch_id = ?", (round(end, 1), None if mix is None else round(mix, 2), learned, now,
-                                            batch_id))
+        conn.execute("UPDATE dough_temperature SET end_temp_c = ?, mix_temp_c = ?, learned_k = ?, learned_rate = ?, "
+                     "measured_at = ? WHERE batch_id = ?",
+                     (round(end, 1), None if mix is None else round(mix, 2), learned, rate, now, batch_id))
     out = batch_view(conn, batch_id)["temp"]
     out["learned_mean_k"], out["learned_count"] = learned_knead(conn, t["recipe_id"])
+    out["learned_mean_rate"], out["rate_count"] = learned_rate(conn, t["recipe_id"])
+    out["rate_start_doughs"] = START_DOUGHS
     return out
 
 
@@ -588,5 +649,6 @@ def table(conn, recipe_id: int | None = None, limit: int = 200) -> list[dict]:
                     "water_temp_c": r["water_temp_c"], "water_l": r["water_l"], "ice_g": r["ice_g"],
                     "expected_c": r["expected_c"], "end_temp_c": r["end_temp_c"], "mix_temp_c": r["mix_temp_c"],
                     "learned_k": r["learned_k"], "skipped": bool(r["skipped"]), "outlier": outlier,
+                    "knead_min": r["knead_min"], "knead_rate": r["knead_rate"], "learned_rate": r["learned_rate"],
                     "warning": r["warning"]})
     return out

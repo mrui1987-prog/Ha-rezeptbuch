@@ -129,11 +129,14 @@
   </div>
   <h2>Teigendtemperaturen</h2>
   <div class="card">
-    <p class="small">ΔT_K = Teigendtemperatur − Mischtemperatur aus den Ist-Werten; je Rezept zählt das Mittel der letzten 5.
+    <p class="small">ΔT_K = Teigendtemperatur − Mischtemperatur aus den Ist-Werten. Mit Knetzeit am Rezept:
+      ΔT_K = Rate × Knetminuten (langsam + Gewicht × schnell); die ersten 3 gemessenen Teige eines Rezepts rechnen mit
+      dem Startwert, danach mit dem Mittel der letzten 5 eigenen Raten. Ohne Knetzeit: Mittel der letzten 5 ΔT_K.
       ⚠ = mehr als 3 K vom Mittel der übrigen (Ausreißer, nur Hinweis).</p>
-    <div style="overflow:auto"><table><thead><tr><th>Charge</th><th>Rezept</th><th class="num">Soll</th><th class="num">ΔT_K</th>
+    <div style="overflow:auto"><table><thead><tr><th>Charge</th><th>Rezept</th><th class="num">Soll</th>
+      <th class="num">Knetzeit</th><th class="num">ΔT_K</th>
       <th class="num">Wasser</th><th class="num">Eis</th><th class="num">erwartet</th><th class="num">gemessen</th>
-      <th class="num">gelernt</th></tr></thead><tbody id="w-temps"></tbody></table></div>
+      <th class="num">gelernt</th><th class="num">Rate</th></tr></thead><tbody id="w-temps"></tbody></table></div>
   </div>
 </main>
 
@@ -577,6 +580,7 @@ $("settings-save").addEventListener("click", async () => {
 // ---------------------------------------------------------------- Wasser und Teigtemperatur (W-B)
 
 const dec = (v, unit) => v === null || v === undefined ? "–" : String(Math.round(v * 10) / 10).replace(".", ",") + (unit ? " " + unit : "");
+const dec2 = (v, unit) => v === null || v === undefined ? "–" : String(Math.round(v * 100) / 100).replace(".", ",") + (unit ? " " + unit : "");
 async function loadWater() {
   try {
     const [data, raws] = await Promise.all([api("water-settings"), api("raw-materials")]);
@@ -621,15 +625,18 @@ async function loadWater() {
       tr.appendChild(el("td", r.batch_no + (r.dough_index > 1 ? " · Teig " + r.dough_index : "")));
       tr.appendChild(el("td", r.recipe_name + (r.warning ? " ⚠ " + r.warning : "")));
       tr.appendChild(el("td", dec(r.target_c, "°C"), "num"));
-      tr.appendChild(el("td", dec(r.knead_k, "K"), "num"));
+      tr.appendChild(el("td", r.knead_min ? dec(r.knead_min, "min") : "–", "num"));
+      tr.appendChild(el("td", dec(r.knead_k, "K") + (r.knead_rate !== null && r.knead_rate !== undefined
+        ? " (" + dec2(r.knead_rate, "K/min") + ")" : ""), "num"));
       tr.appendChild(el("td", (r.water_l ? dec(r.water_l, "l") + " · " : "") + dec(r.water_temp_c, "°C"), "num"));
       tr.appendChild(el("td", r.ice_g ? r.ice_g + " g" : "–", "num"));
       tr.appendChild(el("td", dec(r.expected_c, "°C"), "num"));
       tr.appendChild(el("td", r.skipped ? "übersprungen" : dec(r.end_temp_c, "°C"), "num"));
       tr.appendChild(el("td", (r.outlier ? "⚠ " : "") + dec(r.learned_k, "K"), "num"));
+      tr.appendChild(el("td", r.learned_rate !== null && r.learned_rate !== undefined ? dec2(r.learned_rate, "K/min") : "–", "num"));
       body.appendChild(tr);
     });
-    if (!rows.length) { const tr = el("tr"); const td = el("td", "Noch keine Teige mit Temperaturrechnung."); td.colSpan = 9; tr.appendChild(td); body.appendChild(tr); }
+    if (!rows.length) { const tr = el("tr"); const td = el("td", "Noch keine Teige mit Temperaturrechnung."); td.colSpan = 11; tr.appendChild(td); body.appendChild(tr); }
   } catch (err) { if (err.status !== 401) showMsg(err.message); }
 }
 $("w-save").addEventListener("click", async () => {

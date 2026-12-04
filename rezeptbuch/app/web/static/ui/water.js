@@ -115,7 +115,19 @@
       const v = await RB.numpad({ title: "Soll-Teigtemperatur?", unit: "°C", decimal: true, max: 4, cancelLabel: "Zurück",
         text: "Gewünschte Temperatur des fertigen Teigs. Sie wird am Rezept gespeichert (z. B. 26)." });
       if (v === null || v === "") { await ask(b, again); return; }
-      await opts.act(null, "batches/" + b.id + "/water-choice", { station: st, mode: "auto", temp_c: v }, 1000);
+      const body = { station: st, mode: "auto", temp_c: v };
+      if (b.water && b.water.knead_missing) {
+        // Knet-Erwärmung nach Knetzeit (0.10.74): Rezept ohne Knetzeit → hier mit abfragen, wird am Rezept gespeichert
+        const slow = await RB.numpad({ title: "Knetzeit langsam?", unit: "min", max: 2, cancelLabel: "Zurück",
+          text: "Minuten im langsamen Gang. Wird am Rezept gespeichert; danach rechnet die Knet-Erwärmung mit der Knetzeit." });
+        if (slow === null) { await ask(b, again); return; }
+        const fast = await RB.numpad({ title: "Knetzeit schnell?", unit: "min", max: 2, cancelLabel: "Zurück",
+          text: "Minuten im schnellen Gang (0, wenn es keinen gibt)." });
+        if (fast === null) { await ask(b, again); return; }
+        body.knead_slow_min = slow === "" ? null : slow;
+        body.knead_fast_min = fast === "" ? null : fast;
+      }
+      await opts.act(null, "batches/" + b.id + "/water-choice", body, 1000);
     }
 
     // Große Fläche, wenn die Wasserzeile die aktuelle Zutat ist (alles andere ist erledigt)
@@ -156,7 +168,14 @@
       try {
         const r = await RB.api("batches/" + b.id + "/dough-temp", { method: "POST", body: body });
         if (!body.skip && r.learned_k !== null && r.learned_k !== undefined) {
-          opts.info("Teig " + dec(r.end_temp_c) + " °C – Knet-Erwärmung " + dec(r.learned_k) + " K (Mittel " + dec(r.learned_mean_k) + " K).");
+          if (r.learned_rate !== null && r.learned_rate !== undefined) {
+            const own = r.rate_count >= r.rate_start_doughs;
+            opts.info("Teig " + dec(r.end_temp_c) + " °C – Knet-Erwärmung " + dec(r.learned_k) + " K = " + dec(r.learned_rate, 2) +
+              " K je Knetminute. " + (own ? "Eigener Wert jetzt " + dec(r.learned_mean_rate, 2) + " K/min."
+                : "Gemessen " + r.rate_count + " von " + r.rate_start_doughs + " Teigen, bis dahin gilt der Startwert."));
+          } else {
+            opts.info("Teig " + dec(r.end_temp_c) + " °C – Knet-Erwärmung " + dec(r.learned_k) + " K (Mittel " + dec(r.learned_mean_k) + " K).");
+          }
         }
       } catch (err) { opts.info(err.message); }
     }

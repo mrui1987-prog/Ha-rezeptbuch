@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.10.75 – Knet-Erwärmung nach Knetzeit statt fester ΔT_K
+- Wunsch Michael 04.12.2026 (docs/konzept-knetwaerme.md). Migration 0021 (`dough_temperature.knead_min`, `knead_rate`, `learned_rate`).
+- Mit Knetzeit am Rezept: ΔT_K = Rate (K je Knetminute) × (langsam + Gewicht × schnell). Gewicht der schnellen Stufe einstellbar (Vorgabe 3).
+- Die ersten 3 gemessenen Teige eines Rezepts rechnen mit dem Startwert, danach mit dem eigenen Wert (Mittel der letzten 5 gelernten Raten). Startwert: ΔT_K an der Rezeptversion auf die Knetzeit umgerechnet, sonst Einstellung „Startwert je Knetminute“ (Vorgabe 0,3 K/min).
+- Gelernt wird nach jeder Teigendtemperatur: Rate = (Ende − Mischtemperatur) ÷ Knetminuten; die Station meldet Rate und ob schon der eigene Wert gilt.
+- Rezept ohne Knetzeit: fester ΔT_K wie bisher. Im Wasser-Fenster fragt „Automatik“ dann zusätzlich die Knetzeit (langsam, schnell) ab und speichert sie mit der Soll-Teigtemperatur in einer neuen Version.
+- Admin → Ablauf: zwei neue Einstellungen; Tabelle der Teigendtemperaturen mit Knetzeit, benutzter und gelernter Rate.
+
 ## 0.10.74 – Fix: Untere Leiste der Station läuft nicht mehr aus dem Bild
 - Meldung Michael 04.12.2026, 17:34: kein „Menü“ mehr, an der Stelle steht „Wasserstation“. Ursache: Mit der Taste „Wasserstation“ (0.10.69) waren die Tasten breiter als das Bild, „Menü 🔒“ lag rechts außerhalb.
 - Tasten der unteren Leiste schrumpfen jetzt (gleich breit, Schrift höchstens 3 % der Bildhöhe bzw. 1,55 % der Breite), lange Wörter werden getrennt („Produktions-liste“, „Wasser-station“). Gleiches für die Tastenreihen in Kompakt und den Ansichten Fokus/Kompakt plus (dort sitzt bei Wasser links der Wasser-Knopf). Nur Optik, keine Logik.
