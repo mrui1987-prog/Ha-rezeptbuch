@@ -162,9 +162,11 @@
   @keyframes water-blink { to { background: #3ddc5a; color: #10361a; } }
   body.water-on #date, body.water-on #weather { visibility: hidden; }
   body.water-on #compact .c-top { margin-left: 24.5vw; }
-  #bottom { grid-area: bottom; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .6vw; padding: 1vh .8vw;
+  #bottom { grid-area: bottom; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .6vw; padding: 1vh .8vw;
     background: #d5d9dd; }
-  #bottom button { font-size: 3vh; font-weight: 600; }
+  /* 0.10.74: Tasten schrumpfen statt aus dem Bild zu laufen (mit „Wasserstation“ fiel „Menü“ rechts heraus) */
+  #bottom button { font-size: min(3vh, 1.55vw); font-weight: 600; min-width: 0; line-height: 1.15; padding: .4vh .3vw;
+    overflow-wrap: break-word; hyphens: manual; }
   #b-pause.on { background: var(--high); border-color: var(--high); color: #fff; }
 
   /* Wiegeansicht */
@@ -316,11 +318,11 @@
   <button type="button" id="b-pause">Pause</button>
   <button type="button" id="b-cancel">Abbruch</button>
   <button type="button" id="b-select">Vorwahl</button>
-  <button type="button" id="b-orders">Produktionsliste</button>
+  <button type="button" id="b-orders">Produktions&shy;liste</button>
   <button type="button" id="b-compact" class="hidden">Kompakt</button>
   <button type="button" id="b-batches">Chargen</button>
   <button type="button" id="b-planner" class="hidden">Planer</button>
-  <button type="button" id="b-water" class="hidden">Wasserstation</button>
+  <button type="button" id="b-water" class="hidden">Wasser&shy;station</button>
   <button type="button" id="b-menu" class="keep">Menü 🔒</button>
 </footer>
 

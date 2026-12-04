@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.74 – Fix: Untere Leiste der Station läuft nicht mehr aus dem Bild
+- Meldung Michael 04.12.2026, 17:34: kein „Menü“ mehr, an der Stelle steht „Wasserstation“. Ursache: Mit der Taste „Wasserstation“ (0.10.69) waren die Tasten breiter als das Bild, „Menü 🔒“ lag rechts außerhalb.
+- Tasten der unteren Leiste schrumpfen jetzt (gleich breit, Schrift höchstens 3 % der Bildhöhe bzw. 1,55 % der Breite), lange Wörter werden getrennt („Produktions-liste“, „Wasser-station“). Nur Optik, keine Logik.
+
 ## 0.10.73 – Wasser-Fenster beim Teigstart: Hand oder Automatik, am Rezept gemerkt
 - Wunsch Michael 02.12.2026 (docs/konzept-wasser-fenster.md). Migration 0020 (`recipe.water_hand`).
 - Rezept ohne Soll-Teigtemperatur und ohne „Wasser von Hand“: Beim Teigstart fragt die Station (nur mit Einstellung „Dosierwasser“ und offener Wasserzeile) „Von Hand“ oder „Automatik“; „Jetzt nicht“ wiegt diesen Teig von Hand und fragt beim nächsten Mal wieder.
