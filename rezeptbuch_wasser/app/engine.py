@@ -36,6 +36,7 @@ from .mixing import effective_preflow, litres_for, msg, plan, seconds_for, warm_
 log = logging.getLogger(__name__)
 
 MIN_REST_L = 0.05     # below this no second stage is opened
+STOP_WAIT_S = 15.0   # 0.1.7: after STOPP wait at most this long for the counter
 MIN_STEP_S = 1.0      # shortest commanded opening
 NOTIFICATION_ID = "rezeptbuch_wasser"
 
@@ -79,6 +80,9 @@ class Engine:
         self._busy = False
         self._stop = threading.Event()
         self._ack = threading.Event()
+        self._decide = threading.Event()   # 0.1.7: answer after STOPP
+        self._decision: str | None = None
+        self._resumable = False            # 0.1.7: dosing runs may continue after STOPP
         self._status: dict = {"state": "idle"}
         self._last: dict | None = None
 
@@ -130,7 +134,7 @@ class Engine:
         if cur in strands and not stored:
             if st.get("state") == "open" and st.get("t0_mono") is not None:
                 elapsed = min(self.clock.monotonic() - st["t0_mono"], st.get("seconds") or 0)
-            elif st.get("state") in ("pause", "need_ack"):
+            elif st.get("state") in ("pause", "need_ack", "stopped"):
                 elapsed = st.get("seconds") or 0   # closed, counter value not yet in
             else:
                 elapsed = 0
@@ -147,7 +151,25 @@ class Engine:
     def stop(self) -> bool:
         if not self._busy:
             return False
+        with self._lock:
+            asking = self._status.get("state") == "stopped"
+        if asking:  # 0.1.7: STOPP again while asking = abort
+            return self.decide("abort")
         self._stop.set()
+        return True
+
+    def decide(self, action: str) -> bool:
+        """0.1.7 (Michael 07.12.): answer after STOPP – ``continue`` or ``abort``."""
+        if action not in ("continue", "abort"):
+            raise EngineError("action_invalid")
+        with self._lock:
+            st = self._status
+            if st.get("state") != "stopped":
+                return False
+            if action == "continue" and not st.get("can_resume"):
+                return False
+            self._decision = action
+        self._decide.set()
         return True
 
     def ack(self) -> bool:
@@ -396,6 +418,9 @@ class Engine:
                 self._busy = False
                 self._stop.clear()
                 self._ack.clear()
+                self._decide.clear()
+                self._decision = None
+                self._resumable = False
             if on_finish:
                 last = self._last or {}
                 try:
@@ -457,10 +482,12 @@ class Engine:
         close_failed = False
         own_close_sent = False
         open_ts = close_ts = None
+        open_s = None
         while True:
             now = self.clock.monotonic()
             if self._stop.is_set():
                 closure = "stop"
+                open_s = now - start
                 ok, close_ts = self._force_close(dev, limits)
                 if not ok:
                     close_failed = True
@@ -493,9 +520,12 @@ class Engine:
             self.clock.sleep(poll)
 
         # measuring pause
-        self._set(state="need_ack" if wait_ack else "pause", run_id=run_id, step=idx,
-                  strand=strand, seconds=cmd,
-                  message=msg("switch_to_cold") if wait_ack else None)
+        if closure == "stop":  # 0.1.7: ask at once (answer is read after the counter value)
+            self._ask_state(run_id, idx, strand, open_s or 0.0, measuring=True,
+                            can_resume=self._resumable)
+        else:
+            self._set(state="need_ack" if wait_ack else "pause", run_id=run_id, step=idx, strand=strand,
+                      seconds=cmd, message=msg("switch_to_cold") if wait_ack else None)
         ref_ts = close_ts if close_ts is not None else z0_ts
         pause_start = self.clock.monotonic()
         z1 = z1_ts = None
@@ -521,8 +551,9 @@ class Engine:
                 closure = "emergency"
                 ok, _ = self._force_close(dev, limits)
                 self._notify("notify_reopened" if ok else "notify_close_failed", seconds=cmd)
-            stopping = self._stop.is_set()
-            have_value = z1 is not None or elapsed >= limits["pause_timeout_s"]
+            stopping = self._stop.is_set() or closure == "stop"
+            wait_s = min(limits["pause_timeout_s"], STOP_WAIT_S) if stopping else limits["pause_timeout_s"]
+            have_value = z1 is not None or elapsed >= wait_s
             if stopping and have_value:
                 break
             if have_value and elapsed >= pause_min and (not wait_ack or self._ack.is_set()):
@@ -574,7 +605,8 @@ class Engine:
             self.store.set_no_reading_streak(0)
         return {"step_id": step_id, "strand": strand, "cmd_s": cmd, "litres": litres,
                 "flow_lpm": flow, "flag": flag, "closure": closure, "valid": valid,
-                "flow_dev_pct": flow_dev}
+                "flow_dev_pct": flow_dev, "open_s": open_s,
+                "stop_req": closure != "stop" and self._stop.is_set()}
 
     def _force_close(self, dev: Device, limits: dict) -> tuple[bool, float | None]:
         for attempt in range(int(limits["close_retries"])):
@@ -590,6 +622,69 @@ class Engine:
             if state == "closed":
                 return True, ts
         return False, None
+
+    # ---- 0.1.7: STOPP – ask, then abort or continue ---------------------------
+    def _ask_state(self, run_id: int, idx: int, strand: str, seconds: float,
+                   measuring: bool = False, can_resume: bool = True) -> None:
+        with self._lock:
+            self._status = {"state": "stopped", "run_id": run_id, "step": idx, "strand": strand,
+                            "seconds": seconds, "measuring": measuring, "can_resume": can_resume,
+                            "message": msg("stopped_ask")}
+
+    def _after_stop(self, run_id: int, idx: int, strand: str, seconds: float,
+                    can_resume: bool, limits: dict) -> None:
+        """Valve is closed. Ask (if not yet asked) and wait for the answer; abort raises."""
+        self._stop.clear()
+        if not can_resume:
+            raise _Abort("stopped", "stopped")
+        with self._lock:
+            asked = self._status.get("state") == "stopped"
+            if asked:
+                self._status["measuring"] = False
+        if not asked:
+            self._ask_state(run_id, idx, strand, seconds)
+        while not self._decide.is_set():
+            self.clock.sleep(limits["poll_s"])
+        decision = self._decision
+        self._decide.clear()
+        self._decision = None
+        self._ack.clear()
+        if decision != "continue":
+            raise _Abort("stopped", "stopped")
+
+    def _go(self, run_id: int, idx: int, strand: str, want: float, seconds: float, cfg: dict,
+            steps: list, pause_min: float = 0.0, wait_ack: bool = False) -> tuple[float, bool, int]:
+        """One planned opening of ``want`` litres; after STOPP and „Weitermachen“ the
+        rest of it runs (0.1.7). Returns (delivered, all measured, next idx)."""
+        limits = cfg["limits"]
+        got, ok, cmd = 0.0, True, seconds
+        while True:
+            cal = self.store.strands()[strand]
+            s = self._step(run_id, idx, strand, cmd, cfg, pause_min=pause_min, wait_ack=wait_ack)
+            steps.append(s)
+            idx += 1
+            if s["closure"] == "stop" or s.get("stop_req"):
+                if s["litres"] is not None:
+                    lit = s["litres"]
+                else:
+                    lit = litres_for(cal, s["open_s"] if s["closure"] == "stop" else s["cmd_s"])
+                    ok = False
+                got += lit
+                self._after_stop(run_id, idx - 1, strand, s.get("open_s") or s["cmd_s"], True, limits)
+                rest = want - got
+                if s.get("stop_req") or rest < MIN_REST_L:   # opening was complete
+                    if wait_ack:
+                        self._await_ack(run_id, idx - 1, strand, s["cmd_s"], limits)
+                    return got, ok, idx
+                cal = self.store.strands()[strand]
+                cmd = cal["dead_s"] + (rest + cal["offset_l"]) / cal["flow_lpm"] * 60.0
+                cmd = min(cmd, seconds_for(cal, limits["max_volume_l"]))
+                if wait_ack:
+                    pause_min = limits["pause_min_s"]
+                continue
+            self._check(s)
+            lit = s["litres"] if s["litres"] is not None else litres_for(cal, s["cmd_s"])
+            return got + lit, ok and s["litres"] is not None, idx
 
     @staticmethod
     def _check(step: dict) -> None:
@@ -610,33 +705,24 @@ class Engine:
         total_s = seconds_for(cal, litres)
         steps = steps if steps is not None else []
         if not two_stage:
-            s = self._step(run_id, idx, strand, total_s, cfg,
-                           pause_min=limits["pause_min_s"] if wait_ack else 0.0, wait_ack=wait_ack)
-            steps.append(s)
-            self._check(s)
-            got = s["litres"] if s["litres"] is not None else litres_for(cal, s["cmd_s"])
-            return got, s["litres"] is not None, idx + 1
+            return self._go(run_id, idx, strand, litres, total_s, cfg, steps,
+                            pause_min=limits["pause_min_s"] if wait_ack else 0.0, wait_ack=wait_ack)
         t1 = total_s * limits["stage1_share"]
-        s1 = self._step(run_id, idx, strand, t1, cfg, pause_min=limits["pause_min_s"])
-        steps.append(s1)
-        self._check(s1)
+        n0 = len(steps)
+        got1, ok1, idx = self._go(run_id, idx, strand, litres_for(cal, t1), t1, cfg, steps,
+                                  pause_min=limits["pause_min_s"])
         cal = self.store.strands()[strand]
-        if s1["litres"] is not None:
-            got1 = s1["litres"]
-            flow = s1["flow_lpm"] or cal["flow_lpm"]
-        else:  # no reading: stage 2 with the stored flow
-            got1 = litres_for(cal, s1["cmd_s"])
-            flow = cal["flow_lpm"]
+        last = steps[-1]
+        resumed = len(steps) - n0 > 1
+        flow = (last["flow_lpm"] if (ok1 and not resumed and last["flow_lpm"]) else None) or cal["flow_lpm"]
         rest = litres - got1
         if rest < MIN_REST_L:
-            return got1, s1["litres"] is not None, idx + 1
+            return got1, ok1, idx
         t2 = cal["dead_s"] + (rest + cal["offset_l"]) / flow * 60.0
         t2 = min(t2, seconds_for(cal, limits["max_volume_l"]))
-        s2 = self._step(run_id, idx + 1, strand, t2, cfg, pause_min=0.0, wait_ack=wait_ack)
-        steps.append(s2)
-        self._check(s2)
-        got2 = s2["litres"] if s2["litres"] is not None else litres_for(cal, s2["cmd_s"])
-        return got1 + got2, s1["litres"] is not None and s2["litres"] is not None, idx + 2
+        got2, ok2, idx = self._go(run_id, idx, strand, rest, t2, cfg, steps,
+                                  pause_min=0.0, wait_ack=wait_ack)
+        return got1 + got2, ok1 and ok2, idx
 
     def _await_ack(self, run_id: int, idx: int, strand: str, seconds: float, limits: dict) -> None:
         """Switch pause after a warm run that needed no re-run: wait for the acknowledgement."""
@@ -644,15 +730,19 @@ class Engine:
                   message=msg("switch_to_cold"))
         start = self.clock.monotonic()
         while True:
-            if self._stop.is_set():
-                self._ack.clear()
-                raise _Abort("stopped", "stopped")
+            if self._stop.is_set():  # 0.1.7: valve is closed – ask
+                self._after_stop(run_id, idx, strand, seconds, True, limits)
+                self._set(state="need_ack", run_id=run_id, step=idx, strand=strand, seconds=seconds,
+                          message=msg("switch_to_cold"))
+                start = self.clock.monotonic()
+                continue
             if self._ack.is_set() and self.clock.monotonic() - start >= limits["pause_min_s"]:
                 break
             self.clock.sleep(limits["poll_s"])
         self._ack.clear()
 
     def _dose(self, run_id: int, cfg: dict, p: dict) -> dict:
+        self._resumable = True
         volume = p["volume"]
         parts = p["parts"]
         steps: list = []
@@ -682,13 +772,10 @@ class Engine:
                         flow = steps[-1]["flow_lpm"] or cal["flow_lpm"]
                         t2 = cal["dead_s"] + (missing + cal["offset_l"]) / flow * 60.0
                         t2 = min(t2, seconds_for(cal, lim["max_volume_l"]))
-                        s2 = self._step(run_id, idx, "warm", t2, cfg,
-                                        pause_min=lim["pause_min_s"], wait_ack=True)
-                        steps.append(s2)
-                        self._check(s2)
-                        got += s2["litres"] if s2["litres"] is not None else litres_for(cal, s2["cmd_s"])
-                        measured &= s2["litres"] is not None
-                        idx += 1
+                        got2, ok2, idx = self._go(run_id, idx, "warm", missing, t2, cfg, steps,
+                                                  pause_min=lim["pause_min_s"], wait_ack=True)
+                        got += got2
+                        measured &= ok2
                     else:
                         self._await_ack(run_id, idx - 1, "warm", steps[-1]["cmd_s"], lim)
                     delivered["warm"] = got
@@ -728,6 +815,7 @@ class Engine:
         return out
 
     def _probe(self, run_id: int, cfg: dict, strand: str, seconds: float) -> dict:
+        self._resumable = False
         s = self._step(run_id, 0, strand, seconds, cfg)
         result = {"strand": strand, "cmd_s": s["cmd_s"], "litres": s["litres"],
                   "flow_lpm": s["flow_lpm"], "flag": s["flag"], "closure": s["closure"],

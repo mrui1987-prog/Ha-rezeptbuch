@@ -46,7 +46,7 @@ def test_page_and_static(web):
 
 def test_info_and_translations(web):
     status, info = web("GET", "/api/info")
-    assert status == 200 and info["version"] == "0.1.6" and info["configured"] is True
+    assert status == 200 and info["version"] == "0.1.7" and info["configured"] is True
     status, tr = web("GET", "/api/i18n")
     assert tr["tab_dose"] == "Dosieren"
 

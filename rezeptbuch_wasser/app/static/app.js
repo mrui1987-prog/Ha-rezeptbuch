@@ -99,6 +99,7 @@ async function pollStatus() {
     $("btn-unlock").classList.toggle("hidden", !st.locked);
     $("btn-stop").disabled = !st.busy;
     stRenderStatus(st);
+    stopDialog(st);
     stQueue();
     if (st.locked) showBanner(T("locked"));
     else if (INFO.configured) showBanner("");
@@ -1011,7 +1012,30 @@ function stInit() {
   $("st-menu").onclick = () => showStation(false);
   $("btn-station").onclick = () => { showStation(true); stPlan(); };
   $("st-version").textContent = "v" + INFO.version;
+  $("stop-cont").onclick = () => stopDecide("continue");
+  $("stop-abort").onclick = () => stopDecide("abort");
   stLoad();
+}
+
+
+// ---- 0.1.7 Abfrage nach STOPP: Abbrechen oder Weitermachen -------------------------
+let STOP_SENT = false;
+function stopDialog(st) {
+  const on = st.state === "stopped";
+  $("stop-back").classList.toggle("hidden", !on);
+  if (!on) { STOP_SENT = false; return; }
+  $("stop-text").textContent = msgText(st.message) || T("stopped_ask");
+  $("stop-meas").classList.toggle("hidden", !(st.measuring || STOP_SENT));
+  $("stop-cont").classList.toggle("hidden", !st.can_resume);
+  $("stop-cont").disabled = STOP_SENT;
+  $("stop-abort").disabled = STOP_SENT;
+}
+
+async function stopDecide(action) {
+  STOP_SENT = true;
+  $("stop-cont").disabled = true;
+  $("stop-abort").disabled = true;
+  try { await api("POST", "api/decide", { action }); } catch (e) { STOP_SENT = false; fail(e); }
 }
 
 // ---- loading ----------------------------------------------------------------------
