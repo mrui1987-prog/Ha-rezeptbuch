@@ -28,6 +28,7 @@ from .booking.router import router as booking_router
 from .display.router import router as display_router
 from .db import DatabaseError, default_db_path, init_database
 from .errors import ServiceError
+from .ingress import IngressOnly
 from .logsetup import setup_logging, setup_timezone
 from .production.batches import pause_running
 from .production.router import router as production_router
@@ -88,6 +89,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="HA-Rezeptbuch", version=__version__, lifespan=lifespan)
+app.add_middleware(IngressOnly)   # 0.10.77: nur Ingress (172.30.32.2) und lokal
 
 
 @app.exception_handler(ServiceError)

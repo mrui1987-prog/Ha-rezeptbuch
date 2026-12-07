@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.77 – Rezeptserver nimmt nur noch Verbindungen vom HA-Ingress an
+- App-Regel von Home Assistant (docs/app-regeln-ha.md, Schritt 2): Der Server beantwortet nur Anfragen von 172.30.32.2 (Ingress) und vom Container selbst. Alles andere bekommt 403, WebSocket (Live-Kanal) wird geschlossen. Neue Datei `app/ingress.py`, eingehängt in `app/main.py`.
+- Keine Änderung an Bedienung oder Daten. Die Oberfläche läuft wie bisher über die Seitenleiste von Home Assistant; wer den Port 8099 direkt aufruft (Skript, Automation), wird abgewiesen.
+
 ## 0.10.76 – Fix: Taste „Wasserstation“ wechselt weich und findet die Seite
 - Meldung Michael 04.12.2026: Der Sprung lud die ganze Seite neu und landete im Rezeptbuch, weil `/hassio/ingress/…` in diesem Home Assistant 404 gibt. Standardpfad jetzt `/app/<Add-on>_rezeptbuch_wasser`.
 - Der Wechsel läuft im laufenden Home Assistant (History-Wechsel mit `location-changed`) statt mit Neuladen; wo das nicht geht, bleibt der alte Sprung als Rückfall.
