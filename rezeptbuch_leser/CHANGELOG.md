@@ -1,5 +1,11 @@
 # Änderungen – HA-Rezeptbuch Leser
 
+## 0.2.1 – Anpassung an die aktuellen App-Regeln von Home Assistant
+
+- Dockerfile mit festem `FROM ghcr.io/home-assistant/base-python:3.12-alpine3.22` (Mehrarchitektur-Abbild); `build.yaml` entfällt, `BUILD_FROM` wird nicht mehr gebraucht. Grund: Seit Supervisor 2026.04 wird `BUILD_FROM` nicht mehr automatisch übergeben.
+- Neu: `icon.png` und `logo.png` für die Anzeige im App-Store.
+- GitHub-Probebau ohne `build.yaml`. Am Lesen und an der Schnittstelle ändert sich nichts.
+
 ## 0.2.0 – Vorschaubild der Zuordnung (Wunsch Michael 27.11.2026)
 
 - BÄKO-Belegleser: jede Position hat `bereich` (`seite`, `oben`, `unten` in Punkten, alle Zeilen der Position), der Beleg `seitenmasse` (Breite/Höhe je Seite). Neue Felder, Schema 1 bleibt.
