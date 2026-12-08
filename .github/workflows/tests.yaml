@@ -93,10 +93,9 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - name: Bauen
         run: |
-          BASE=$(python3 -c "import yaml;print(yaml.safe_load(open('rezeptbuch_wasser/build.yaml'))['build_from']['${{ matrix.arch }}'])")
           PLATFORM=$([ "${{ matrix.arch }}" = aarch64 ] && echo linux/arm64 || echo linux/amd64)
           echo "PLATFORM=$PLATFORM" >> "$GITHUB_ENV"
-          docker buildx build --platform "$PLATFORM" --build-arg BUILD_FROM="$BASE" --load -t wasser:test rezeptbuch_wasser
+          docker buildx build --platform "$PLATFORM" --load -t wasser:test rezeptbuch_wasser
       - name: Im Container aufrufen
         run: |
           docker run --rm --platform "$PLATFORM" --entrypoint python3 wasser:test -c "

@@ -137,8 +137,12 @@ def test_addon_files_agree():
     for lang in ("de", "en"):
         tr = yaml.safe_load((ADDON / "translations" / f"{lang}.yaml").read_text(encoding="utf-8"))
         assert set(tr["configuration"]) == set(conf["options"])
-    build = yaml.safe_load((ADDON / "build.yaml").read_text(encoding="utf-8"))
-    assert set(build["build_from"]) == set(conf["arch"])
+    # 0.1.8: fixed FROM in the Dockerfile, no build.yaml, icon and logo present
+    assert not (ADDON / "build.yaml").exists()
+    docker = (ADDON / "Dockerfile").read_text(encoding="utf-8")
+    assert "BUILD_FROM" not in docker.replace("BUILD_FROM nicht mehr", "")
+    assert "FROM ghcr.io/home-assistant/base-python:3.12-alpine3.22" in docker
+    assert (ADDON / "icon.png").exists() and (ADDON / "logo.png").exists()
     assert (ADDON / "requirements.txt").exists()
     # T8: no documentation in the add-on folder until Michael says so
     for name in ("DOCS.md", "CHANGELOG.md", "README.md"):
