@@ -99,8 +99,10 @@ def test_full_run_warm_ack_cold_then_next_moves_up(q):
 def test_stop_finishes_order_as_stopped(q):
     order(q.orders, "T1")
     q.ha.at(q.clock.now + 10, q.engine.stop)
+    q.ha.at(q.clock.now + 40, lambda: q.engine.decide("abort"))
     out = q.orders.step("T1", "start")
     assert out["zustand"] == "gestoppt" and out["message"] == "stopped"
+    assert out.get("ist_l") is None          # 0.1.7: aborted water not into the dough log
     assert q.orders.queue() == []
 
 

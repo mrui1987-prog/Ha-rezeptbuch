@@ -163,6 +163,9 @@ class Orders:
         summary = {"ist_l": r.get("delivered"), "by_strand": r.get("by_strand"),
                    "t_estimated": r.get("t_estimated"), "measured": r.get("measured"),
                    "deviation_l": r.get("deviation_l"), "run_status": status}
+        if status == "stopped":  # 0.1.7 (Michael 07.12.): aborted water does not go into the dough log
+            summary["intern_l"] = summary["ist_l"]
+            summary["ist_l"] = None
         self.store.update_order(order["id"], status=RUN_TO_ORDER.get(status, "fehler"),
                                 message=run.get("message"), result=summary,
                                 finished_at=self.store.clock())
