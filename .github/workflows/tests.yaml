@@ -54,6 +54,32 @@ jobs:
           print('Lesen im Container:', d['status'], d['addon_version'])
           "
 
+  # Probebau Add-on 1 (Rezeptserver) mit festem Grundbild: Bau auf beiden Architekturen
+  # (Pakete auf musl), danach Import des Servers und Gesundheitsabfrage im Container.
+  build-rezeptbuch:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Bauen
+        run: |
+          PLATFORM=$([ "${{ matrix.arch }}" = aarch64 ] && echo linux/arm64 || echo linux/amd64)
+          echo "PLATFORM=$PLATFORM" >> "$GITHUB_ENV"
+          docker buildx build --platform "$PLATFORM" --load -t rezeptbuch:test rezeptbuch
+      - name: Im Container starten
+        run: |
+          docker run --rm --platform "$PLATFORM" --entrypoint python3 rezeptbuch:test -c "
+          import openpyxl, paho.mqtt.client, websockets
+          from app import __version__
+          from app.main import app
+          print('Rezeptserver im Container:', __version__, len(app.routes), 'Routen')
+          "
+
   # Probebau Add-on 2 (Waage) mit festem Grundbild: Bau auf beiden Architekturen, danach
   # Import des Programms und Versionsprüfung im Container (kein MQTT-Broker nötig).
   build-waage:

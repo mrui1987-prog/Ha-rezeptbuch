@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.10.78 – Festes Grundbild, Icon und Logo (HA-App-Regeln)
+- App-Regel von Home Assistant (docs/app-regeln-ha.md, Schritt 3): Dockerfile mit festem `FROM ghcr.io/home-assistant/base-python:3.12-alpine3.22` (Mehrarchitektur-Abbild); `build.yaml` entfällt, `BUILD_FROM` wird nicht mehr gebraucht (Supervisor übergibt es seit 2026.04 nicht mehr). `icon.png` und `logo.png` ergänzt (Ähre auf braunem Grund, Platzhalter). Neuer GitHub-Probebau `build-rezeptbuch` (amd64, aarch64). Am Programm ändert sich nichts.
+
 ## 0.10.77 – Rezeptserver nimmt nur noch Verbindungen vom HA-Ingress an
 - App-Regel von Home Assistant (docs/app-regeln-ha.md, Schritt 2): Der Server beantwortet nur Anfragen von 172.30.32.2 (Ingress) und vom Container selbst. Alles andere bekommt 403, WebSocket (Live-Kanal) wird geschlossen. Neue Datei `app/ingress.py`, eingehängt in `app/main.py`.
 - Keine Änderung an Bedienung oder Daten. Die Oberfläche läuft wie bisher über die Seitenleiste von Home Assistant; wer den Port 8099 direkt aufruft (Skript, Automation), wird abgewiesen.
