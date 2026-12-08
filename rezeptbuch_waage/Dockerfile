@@ -1,5 +1,5 @@
-ARG BUILD_FROM
-FROM ${BUILD_FROM}
+# Festes Grundbild (Mehrarchitektur-Abbild, Supervisor ab 2026.04 übergibt BUILD_FROM nicht mehr)
+FROM ghcr.io/home-assistant/base-python:3.12-alpine3.22
 
 # Ortszeit im Protokoll (Standard Europe/Berlin)
 RUN apk add --no-cache tzdata

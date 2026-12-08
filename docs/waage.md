@@ -189,7 +189,7 @@ rezeptbuch_waage/
 ├── config.yaml            0.7.0, Felder aus Abschnitt 7
 ├── translations/de.yaml   deutscher Name + Erklärung je Feld
 ├── DOCS.md                Einrichtung TCP/MQTT, Felder, Schnittstelle, Fehlerbilder
-├── Dockerfile · build.yaml · requirements.txt   (unverändert, paho-mqtt 2.1)
+├── Dockerfile (festes FROM seit 0.7.7) · requirements.txt   (paho-mqtt 2.1) · icon.png · logo.png
 ├── app/
 │   ├── __init__.py        __version__ = "0.7.0"
 │   ├── main.py            Start, Konfiguration, Stationen, MQTT, sauberes Beenden

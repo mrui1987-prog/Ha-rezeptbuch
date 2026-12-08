@@ -1,5 +1,11 @@
 # Änderungen – HA-Rezeptbuch Waage
 
+## 0.7.7 – Festes Grundbild, Icon und Logo (HA-App-Regeln)
+
+- Dockerfile mit festem `FROM ghcr.io/home-assistant/base-python:3.12-alpine3.22` (Mehrarchitektur-Abbild); `build.yaml` entfällt, `BUILD_FROM` wird nicht mehr gebraucht. Grund: Seit Supervisor 2026.04 wird `BUILD_FROM` nicht mehr automatisch übergeben.
+- `icon.png` und `logo.png` ergänzt (Stil wie beim Leser, Waagen-Symbol).
+- Am Wiegen, an MQTT und an den Meldungen ändert sich nichts. Ingress hat die App nicht (`ingress: false`), Einschränkung entfällt.
+
 ## 0.7.6 – Korrektur Nullstellen (Z07-2) – freigegeben am 19.11.2026
 
 - **`zero` auch bei `-----`:** wird ohne Gewichtsgrenze angenommen (wie im Konzept; leere Waage im Minus lässt sich wieder per Befehl nullstellen)
