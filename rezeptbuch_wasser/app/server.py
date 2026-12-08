@@ -140,6 +140,9 @@ class App:
             return 200, {"stopping": self.engine.stop()}
         if method == "POST" and path == "/api/ack":
             return 200, {"acknowledged": self.engine.ack()}
+        if method == "POST" and path == "/api/decide":  # 0.1.7: after STOPP
+            b = self._obj(body)
+            return 200, {"accepted": self.engine.decide(b.get("action"))}
         if method == "POST" and path == "/api/unlock":
             self.engine.unlock()
             return 200, {"locked": False}

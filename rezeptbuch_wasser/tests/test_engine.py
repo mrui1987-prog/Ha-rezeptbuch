@@ -437,3 +437,61 @@ def test_status_progress_for_probe(make_rig):
     rig.run(rig.engine.start_probe("cold", 20))
     p = seen[0]["progress"]
     assert p["kind"] == "probe" and p["strands"]["cold"]["target"] > 0
+
+
+# ---- 0.1.7: STOPP asks – abort or continue ------------------------------------------
+
+def test_stop_in_dose_asks_then_abort(make_rig):
+    rig = make_rig("fixed")
+    seen = []
+    rig.ha.at(rig.clock.now + 5, rig.engine.stop)
+    rig.ha.at(rig.clock.now + 30, lambda: (seen.append(rig.engine.status()), rig.engine.decide("abort")))
+    run = rig.run(rig.engine.start_dose(5, 40))
+    assert seen[0]["state"] == "stopped" and seen[0]["can_resume"]
+    assert run["status"] == "stopped"
+    assert len(opened_seconds(rig.ha)) == 1
+    assert rig.engine.status()["state"] == "idle"          # nothing hangs afterwards
+
+
+def test_stop_in_dose_continue_runs_the_rest(make_rig):
+    rig = make_rig("fixed")
+    rig.ha.at(rig.clock.now + 5, rig.engine.stop)
+    rig.ha.at(rig.clock.now + 30, lambda: rig.engine.decide("continue"))
+    run = rig.run(rig.engine.start_dose(3, 40))
+    assert run["status"] == "done"
+    closures = [s["closure"] for s in run["steps"]]
+    assert closures[0] == "stop" and closures[-1] == "timer" and len(closures) == 2
+    assert run["result"]["delivered"] == pytest.approx(3.0, abs=0.3)
+
+
+def test_stop_again_while_asking_aborts(make_rig):
+    rig = make_rig("fixed")
+    rig.ha.at(rig.clock.now + 5, rig.engine.stop)
+    rig.ha.at(rig.clock.now + 30, rig.engine.stop)
+    run = rig.run(rig.engine.start_dose(5, 40))
+    assert run["status"] == "stopped"
+
+
+def test_stop_during_switch_pause_continue_keeps_ack(make_rig):
+    rig = make_rig()
+    rig.store.save_strand("warm", {"flow_lpm": 20.0, "preflow_l": 0.5})
+    t0 = rig.clock.now
+    acked = []
+
+    def stop_when_waiting():
+        if rig.engine.status()["state"] == "need_ack":
+            rig.engine.stop()
+    rig.ha.at(t0 + 60, stop_when_waiting)
+    rig.ha.at(t0 + 70, lambda: rig.engine.decide("continue"))
+    rig.ha.at(t0 + 80, lambda: acked.append(rig.engine.status()["state"]) or rig.engine.ack())
+    run = rig.run(rig.engine.start_dose(20, 20))
+    assert acked == ["need_ack"]                         # still waits for the switch
+    assert run["status"] == "done"
+    assert [s["strand"] for s in run["steps"]][0] == "warm"
+
+
+def test_probe_stop_aborts_without_question(rig):
+    rig.ha.at(rig.clock.now + 5, rig.engine.stop)
+    run = rig.run(rig.engine.start_probe("cold", 30))
+    assert run["status"] == "stopped"
+    assert rig.engine.decide("continue") is False
