@@ -74,6 +74,10 @@
   @media (max-width: 700px) { .cur { display: block; margin-left: 0; } }
   /* Rohstoff austauschen (C3-E9) */
   #rep-rows td { vertical-align: top; }
+  #lp-rows td { vertical-align: top; }
+  #lp-rows tr.off td { color: #888; background: #f6f6f6; }
+  #lp-rows ul { margin: .1rem 0; padding-left: 1.1rem; }
+  #lp-rows .new-allergen { color: #b00020; font-weight: 700; }
   #rep-rows .chg { white-space: nowrap; }
   #rep-rows tr.off td { color: #888; background: #f6f6f6; }
 </style>
@@ -318,6 +322,23 @@
       </div>
       <div id="io-msg" class="msg hidden" role="alert"></div>
       <div id="io-report"></div>
+    </div>
+    <div class="panel">
+      <h2>Kennzeichnungspässe (PDF)</h2>
+      <p class="small">Pässe aus dem datenlink-Portal (bis 50 PDFs je Durchgang). Erst „Probelauf“ (ändert nichts):
+        bekannte Pässe erkennt das System an der datenlink-ID und zeigt alt → neu; neue Pässe einem vorhandenen
+        Rohstoff zuordnen oder neu anlegen (Toleranz 0 %, bitte danach prüfen). Dann „Importieren“ – alles in einem Schritt.
+        Der Rohstoffname wird nie überschrieben. Angaben des Datengebers, ohne Gewähr.</p>
+      <input id="lp-files" type="file" multiple accept=".pdf,application/pdf">
+      <div class="toolbar">
+        <button type="button" id="lp-check">Probelauf</button>
+        <button type="button" id="lp-run" disabled>Importieren</button>
+        <span id="lp-count" class="small"></span>
+      </div>
+      <div id="lp-msg" class="msg hidden" role="alert"></div>
+      <div class="scroll hidden" id="lp-box"><table>
+        <thead><tr><th class="sel"></th><th>Datei / Pass</th><th>Rohstoff</th><th>Änderungen und Hinweise</th></tr></thead>
+        <tbody id="lp-rows"></tbody></table></div>
     </div>
     <div class="panel">
       <h2>Rezepte exportieren (.xlsx)</h2>
@@ -1852,6 +1873,149 @@ $("io-export").addEventListener("click", () => downloadFile(
 $("io-sample").addEventListener("click", () => downloadFile(
   "admin/recipes/template.xlsx", "mustervorlage_rezepte.xlsx",
   "Mustervorlage erstellt. Die gelben Musterzeilen überspringt der Import; eigene Zeilen einfach darunter ergänzen."));
+
+// ---- Kennzeichnungspässe (PDF), Modul 04 C2-I (docs/kennzeichnungspass-import.md 6) --------------
+
+let lpEntries = [], lpRaw = [];
+const LP_MAX = 50;
+function lpDate(iso) { return iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "?"; }
+function lpReset() { lpEntries = []; $("lp-rows").textContent = ""; show("lp-box", false); $("lp-run").disabled = true; $("lp-count").textContent = ""; }
+$("lp-files").addEventListener("change", () => { lpReset(); showMsg("lp-msg", ""); });
+
+async function lpPreview(file) {
+  const headers = { "Content-Type": "application/pdf", "X-Dateiname": encodeURIComponent(file.name) };
+  if (token) headers["X-Rezeptbuch-Session"] = token;
+  let res;
+  try { res = await fetch(API + "admin/imports/labelpass/preview", { method: "POST", headers: headers, body: file }); }
+  catch (e) { const err = new Error("Keine Verbindung zum Rezeptserver."); err.status = 0; err.data = {}; throw err; }
+  let data = null; try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok) { const err = new Error((data && data.detail) || "Fehler " + res.status); err.status = res.status; err.data = data || {}; throw err; }
+  return data;
+}
+function lpDedupe() {
+  // R04-8: mehrere PDFs zum selben Produkt im Durchgang → nur der jüngste wird angeboten
+  const best = {};
+  lpEntries.forEach((e, i) => {
+    if (!e.selectable || !e.datenlink_id) return;
+    const b = best[e.datenlink_id];
+    if (b === undefined || (e.valid_from || "") > (lpEntries[b].valid_from || "")) best[e.datenlink_id] = i;
+  });
+  lpEntries.forEach((e, i) => {
+    if (e.selectable && e.datenlink_id && best[e.datenlink_id] !== i) {
+      e.selectable = false; e.selected = false;
+      e.hints = (e.hints || []).concat(["älterer Pass im selben Durchgang, übersprungen"]);
+    }
+  });
+}
+function lpTargetCell(e, tr) {
+  if (!e.selectable) return td(tr, e.raw_material ? "Nr. " + e.raw_material.number + " " + e.raw_material.name : "–");
+  if (e.kind === "update") return td(tr, "Nr. " + e.raw_material.number + " " + e.raw_material.name + (e.raw_material.archived ? " (archiviert)" : ""));
+  const box = el("div");
+  const sel = el("select"); sel.style.width = "100%";
+  const add = (v, t, parent) => { const o = el("option", t); o.value = v; (parent || sel).appendChild(o); };
+  add("create", "neu anlegen …");
+  if ((e.suggestions || []).length) {
+    const g = el("optgroup"); g.label = "Vorschläge";
+    e.suggestions.forEach((x) => add(String(x.id), "Nr. " + x.number + " " + x.name, g)); sel.appendChild(g);
+  }
+  const g2 = el("optgroup"); g2.label = "alle Rohstoffe ohne Pass";
+  lpRaw.forEach((x) => add(String(x.id), "Nr. " + x.number + " " + x.name, g2)); sel.appendChild(g2);
+  const name = el("input"); name.maxLength = 100; name.style.width = "100%"; name.value = e.name_proposal || "";
+  name.placeholder = "Name des neuen Rohstoffs"; name.setAttribute("aria-label", "Name des neuen Rohstoffs");
+  e.target = e.suggestions && e.suggestions.length ? String(e.suggestions[0].id) : "create";
+  sel.value = e.target; e.newName = name.value;
+  name.classList.toggle("hidden", e.target !== "create");
+  sel.addEventListener("change", () => { e.target = sel.value; name.classList.toggle("hidden", sel.value !== "create"); });
+  name.addEventListener("input", () => { e.newName = name.value; });
+  box.appendChild(sel); box.appendChild(name);
+  return td(tr, box);
+}
+function lpRender() {
+  const body = $("lp-rows"); body.textContent = "";
+  lpEntries.forEach((e) => {
+    const tr = el("tr"); if (!e.selectable) tr.className = "off";
+    const c = td(tr, null, "sel");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = e.selectable && e.selected; cb.disabled = !e.selectable;
+    cb.setAttribute("aria-label", "übernehmen"); cb.addEventListener("change", () => { e.selected = cb.checked; lpCount(); });
+    c.appendChild(cb);
+    const info = el("div");
+    info.appendChild(el("div", e.file_name || "PDF", "small"));
+    if (e.product_name || e.datenlink_id) info.appendChild(el("div", (e.product_name || "") + (e.manufacturer ? " – " + e.manufacturer : "")));
+    if (e.datenlink_id) info.appendChild(el("div", e.datenlink_id + ", gültig ab " + lpDate(e.valid_from), "small"));
+    td(tr, info);
+    lpTargetCell(e, tr);
+    const notes = el("div");
+    if (!e.selectable && e.message) notes.appendChild(el("div", "nicht übernehmbar: " + e.message));
+    (e.allergens_added || []).forEach((a) => notes.appendChild(el("div", "NEUES Allergen: " + a, "new-allergen")));
+    (e.allergens_removed || []).forEach((a) => notes.appendChild(el("div", "Allergen fällt weg: " + a, "new-allergen")));
+    if (e.kind === "update" && (e.changes || []).length) {
+      const ul = el("ul");
+      e.changes.forEach((ch) => ul.appendChild(el("li", ch.label + ": " + (ch.old == null ? "–" : ch.old) + " → " + (ch.new == null ? "–" : ch.new))));
+      notes.appendChild(ul);
+    }
+    (e.hints || []).forEach((h) => notes.appendChild(el("div", h, "small")));
+    (e.plausibility || []).forEach((h) => notes.appendChild(el("div", "Hinweis: " + h, "small")));
+    (e.selectable ? [] : (e.warnings || [])).forEach((w) => notes.appendChild(el("div", w, "small")));
+    td(tr, notes);
+    body.appendChild(tr);
+  });
+  show("lp-box", lpEntries.length > 0);
+  lpCount();
+}
+function lpCount() {
+  const n = lpEntries.filter((e) => e.selectable && e.selected).length;
+  $("lp-count").textContent = n + " von " + lpEntries.length + " zum Import gewählt";
+  $("lp-run").disabled = n === 0;
+}
+$("lp-check").addEventListener("click", async () => {
+  showMsg("lp-msg", ""); lpReset();
+  const files = Array.from($("lp-files").files || []);
+  if (!files.length) { showMsg("lp-msg", "Bitte zuerst die PDFs wählen."); return; }
+  if (files.length > LP_MAX) { showMsg("lp-msg", "Höchstens " + LP_MAX + " PDFs je Durchgang (gewählt: " + files.length + ")."); return; }
+  $("lp-check").disabled = true;
+  try {
+    const st = await api("admin/readers/status");
+    if (!st.reachable || st.compatible === false) { showMsg("lp-msg", st.message || "Leser nicht erreichbar."); return; }
+    lpRaw = await api("raw-materials?type=raw&no_label=true");
+    for (let i = 0; i < files.length; i++) {
+      $("lp-count").textContent = "lese " + (i + 1) + " von " + files.length + " …";
+      try { lpEntries.push(await lpPreview(files[i])); }
+      catch (err) {
+        if (err.status === 401) { handleError(err, "lp-msg"); return; }
+        if (err.data && err.data.code === "reader_unreachable") { showMsg("lp-msg", err.message); lpEntries = []; return; }
+        lpEntries.push({ file_name: files[i].name, selectable: false, message: err.message, hints: [] });
+      }
+    }
+    lpDedupe();
+    lpRender();
+  } catch (err) { handleError(err, "lp-msg"); }
+  finally { $("lp-check").disabled = false; }
+});
+$("lp-run").addEventListener("click", async () => {
+  showMsg("lp-msg", "");
+  const chosen = lpEntries.filter((e) => e.selectable && e.selected);
+  const entries = [];
+  for (const e of chosen) {
+    if (e.kind === "update") entries.push({ token: e.token, action: "update", base: e.base });
+    else if (e.target === "create") {
+      if (!(e.newName || "").trim()) { showMsg("lp-msg", (e.file_name || "PDF") + ": Name für den neuen Rohstoff fehlt."); return; }
+      entries.push({ token: e.token, action: "create", name: e.newName.trim() });
+    } else entries.push({ token: e.token, action: "assign", raw_material_id: Number(e.target) });
+  }
+  const ids = entries.filter((x) => x.action === "assign").map((x) => x.raw_material_id);
+  if (new Set(ids).size !== ids.length) { showMsg("lp-msg", "Zwei Pässe sind demselben Rohstoff zugeordnet – je Rohstoff nur ein Pass."); return; }
+  $("lp-run").disabled = true;
+  try {
+    const res = await api("admin/imports/labelpass/commit", { method: "POST", body: { entries: entries } });
+    const created = res.items.filter((x) => x.created).map((x) => "Nr. " + x.number + " " + x.name);
+    showMsg("lp-msg", res.imported + " Pass/Pässe übernommen." + (created.length ? " Neu angelegt (Toleranz 0 %, bitte prüfen): " + created.join(", ") + "." : ""), "info");
+    lpReset(); $("lp-files").value = "";
+  } catch (err) {
+    handleError(err, "lp-msg");
+    if (err.data && err.data.code === "changed_since_preview") showMsg("lp-msg", err.message + " Bitte „Probelauf“ wiederholen.");
+    $("lp-run").disabled = false;
+  }
+});
 
 // ---- Verkaufsartikel: Vectron-Import und Export (Modul 10 C2, docs/planer.md 4) ---------------
 

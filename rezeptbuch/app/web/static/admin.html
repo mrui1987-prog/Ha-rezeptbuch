@@ -182,6 +182,7 @@
         <label class="inline"><input id="only-noprice" type="checkbox"> ohne Preis</label>
         <label class="inline"><input id="only-unused" type="checkbox"> in keinem Rezept verwendet</label>
         <label class="inline"><input id="only-interim" type="checkbox"> Zwischeninventur</label>
+        <label class="inline"><input id="only-nolabel" type="checkbox"> ohne Pass</label>
         <button type="button" id="filter-reset">Filter zurücksetzen</button>
       </div>
 
@@ -249,6 +250,7 @@
         <button type="button" data-tab="base">Grunddaten</button>
         <button type="button" data-tab="stock">Bestand</button>
         <button type="button" data-tab="sources">Bezugsquellen</button>
+        <button type="button" data-tab="label" id="item-tab-label">Kennzeichnung</button>
       </div>
       <div id="item-msg" class="msg hidden" role="alert"></div>
 
@@ -380,6 +382,31 @@
         <button type="button" id="src-save">Hinzufügen</button>
         <button type="button" id="src-cancel" class="hidden">Abbrechen</button>
         <p class="small">Neue Händler legt man im Unterreiter „Händler“ an.</p>
+      </div>
+
+      <!-- Reiter Kennzeichnung (Modul 04 C2-I, M04-1 bis M04-4, K04-6, K04-9) – nur Anzeige -->
+      <div id="tab-label" class="hidden">
+        <div id="lb-msg" class="msg hidden" role="alert"></div>
+        <div id="lb-none" class="hidden">
+          <p>Diesem Rohstoff ist kein Kennzeichnungspass zugeordnet (Herkunft „eigen“).</p>
+          <p class="small">Pässe als PDF lädt man unter „Import/Export“ → „Kennzeichnungspässe (PDF)“ hoch.</p>
+        </div>
+        <div id="lb-box" class="hidden">
+          <p class="small" id="lb-disclaimer"></p>
+          <table class="kv"><tbody id="lb-head"></tbody></table>
+          <h3>Allergene</h3>
+          <div class="scroll"><table><thead><tr><th>Allergen</th><th>in Rezeptur / als Zutat</th><th>Spuren (Kreuzkontamination)</th></tr></thead>
+            <tbody id="lb-allergens"></tbody></table></div>
+          <h3 id="lb-nw-title">Nährwerte</h3>
+          <div class="scroll"><table><tbody id="lb-nutrients"></tbody></table></div>
+          <h3>Zutaten</h3>
+          <p id="lb-ingredients"></p>
+          <div id="lb-hints-box" class="hidden"><h3>Hinweise</h3><ul id="lb-hints"></ul></div>
+          <div class="toolbar">
+            <button type="button" id="lb-pdf">PDF öffnen</button>
+            <button type="button" id="lb-unlink">Zuordnung lösen</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1082,7 +1109,7 @@ async function findByNumber(number) {
 // ---- Liste mit Filtern (Abschnitt 3) -----------------------------------------------------
 
 const FILTER_FIELDS = { search: "", "f-status": "active", "f-ftype": "raw", "f-stock": "", "f-dealer": "",
-                        "only-zero": false, "only-noprice": false, "only-unused": false, "only-interim": false };
+                        "only-zero": false, "only-noprice": false, "only-unused": false, "only-interim": false, "only-nolabel": false };
 function saveFilter() {
   const data = {};
   Object.keys(FILTER_FIELDS).forEach((id) => { data[id] = typeof FILTER_FIELDS[id] === "boolean" ? $(id).checked : $(id).value; });
@@ -1109,6 +1136,7 @@ function listQuery() {
   if ($("only-noprice").checked) q.set("no_price", "true");
   if ($("only-unused").checked) q.set("unused", "true");
   if ($("only-interim").checked) q.set("interim", "true");
+  if ($("only-nolabel").checked) q.set("no_label", "true");
   return q.toString();
 }
 
@@ -1163,7 +1191,7 @@ function renderRows() {
 }
 
 $("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 300); });
-["f-status", "f-ftype", "f-stock", "f-dealer", "only-zero", "only-noprice", "only-unused", "only-interim"].forEach((id) => $(id).addEventListener("change", loadList));
+["f-status", "f-ftype", "f-stock", "f-dealer", "only-zero", "only-noprice", "only-unused", "only-interim", "only-nolabel"].forEach((id) => $(id).addEventListener("change", loadList));
 $("filter-reset").addEventListener("click", () => { restoreFilter(true); loadList(); });
 $("btn-new").addEventListener("click", () => openItem(null));
 
@@ -1333,10 +1361,12 @@ $("bulk-save").addEventListener("click", async () => {
 
 function setItemTab(tab) {
   itemTab = tab;
-  ["base", "stock", "sources"].forEach((t) => show("tab-" + t, t === tab));
+  if (tab === "label" && item && isAidItem(item)) tab = "base";
+  ["base", "stock", "sources", "label"].forEach((t) => show("tab-" + t, t === tab));
   document.querySelectorAll("#item-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   if (tab === "stock" && item) refreshStock();
   if (tab === "sources" && item) loadSources();
+  if (tab === "label" && item) loadLabel();
 }
 document.querySelectorAll("#item-tabs button").forEach((b) => b.addEventListener("click", () => setItemTab(b.dataset.tab)));
 
@@ -1395,6 +1425,7 @@ async function openItem(it, fromRoute, tab) {
   await loadLocations();
   fillForm();
   show("item-tabs", Boolean(item));
+  show("item-tab-label", Boolean(item) && !isAidItem(item));
   setItemTab(item ? (tab || "base") : "base");
   updateItemNav();
   $("f-name").focus();
@@ -1748,6 +1779,75 @@ $("stock-loss").addEventListener("click", async () => {
     await refreshStock();
     loadAllRaw();
   } catch (err) { handleError(err, "stock-msg"); }
+});
+
+// ---- Reiter Kennzeichnung (Modul 04 C2-I) ------------------------------------------------
+
+const LB_STATE = { yes: "enthalten", no: "nein", unknown: "keine Angabe" };
+const LB_SOURCE = { datenlink: "datenlink", gdsn: "GDSN" };
+function lbDate(iso) { return iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "–"; }
+async function loadLabel() {
+  showMsg("lb-msg", "");
+  show("lb-none", false); show("lb-box", false);
+  let lb;
+  try { lb = await api("raw-materials/" + item.id + "/label"); }
+  catch (err) { handleError(err, "lb-msg"); return; }
+  if (!lb.has_label) { show("lb-none", true); return; }
+  $("lb-disclaimer").textContent = lb.disclaimer;
+  const head = $("lb-head"); head.textContent = "";
+  [["Hersteller (Datengeber)", [lb.manufacturer_name, lb.manufacturer_city, lb.manufacturer_country].filter(Boolean).join(", ")],
+   ["Bezeichnung im Pass", lb.product_name], ["Produktnummer", lb.product_no], ["GTIN", lb.gtin],
+   ["datenlink-ID", lb.datenlink_id], ["Datenquelle", LB_SOURCE[lb.data_source] || lb.data_source],
+   ["Pass gültig ab", lbDate(lb.valid_from)], ["Importiert", lbDate(lb.imported_at) + (lb.file_name ? " (" + lb.file_name + ")" : "")]
+  ].forEach(([k, v]) => { const tr = document.createElement("tr"); cell(tr, k); cell(tr, v || "–"); head.appendChild(tr); });
+  const al = $("lb-allergens"); al.textContent = "";
+  lb.allergens.forEach((a) => {
+    const tr = document.createElement("tr");
+    const name = cell(tr, (a.parent_code ? "  – " : "") + a.name + (a.parent_not_marked ? " (nur über Sorte angekreuzt)" : ""));
+    if (!a.parent_code) name.style.fontWeight = "600";
+    [a.contained, a.cross].forEach((st) => {
+      const td = cell(tr, LB_STATE[st]);
+      if (st === "yes") td.style.fontWeight = "700";
+      if (st === "unknown") td.style.fontStyle = "italic";
+    });
+    al.appendChild(tr);
+  });
+  $("lb-nw-title").textContent = "Nährwerte" + (lb.nutrition_basis ? " je " + (lb.nutrition_basis === "100ml" ? "100 ml" : "100 g") : "")
+    + (lb.nutrition_preparation === "prepared" ? " (zubereitet)" : lb.nutrition_preparation === "unprepared" ? " (unzubereitet)" : "");
+  const nw = $("lb-nutrients"); nw.textContent = "";
+  if (!lb.nutrition_basis) { const tr = document.createElement("tr"); cell(tr, "keine Angabe"); nw.appendChild(tr); }
+  else lb.nutrients.forEach((n) => {
+    const tr = document.createElement("tr");
+    cell(tr, n.label + " (" + n.unit + ")");
+    cell(tr, n.state === "value" ? (n.less_than ? "< " : "") + n.value + " " + n.unit : n.state === "none" ? "keine Angabe" : "–", "num");
+    nw.appendChild(tr);
+  });
+  $("lb-ingredients").textContent = lb.ingredients_state === "text" ? lb.ingredients_text : "keine Angabe";
+  const hints = $("lb-hints"); hints.textContent = "";
+  (lb.plausibility || []).forEach((h) => { const li = document.createElement("li"); li.textContent = h; hints.appendChild(li); });
+  show("lb-hints-box", (lb.plausibility || []).length > 0);
+  show("lb-pdf", Boolean(lb.pdf));
+  show("lb-box", true);
+}
+let labelPdfUrl = null;
+$("lb-pdf").addEventListener("click", async () => {
+  try {
+    const res = await api("admin/raw-materials/" + item.id + "/label.pdf", { raw: true });
+    if (labelPdfUrl) URL.revokeObjectURL(labelPdfUrl);
+    labelPdfUrl = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = labelPdfUrl; a.target = "_blank"; a.rel = "noopener";
+    a.download = "kennzeichnungspass-" + item.number + ".pdf";
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (err) { handleError(err, "lb-msg"); }
+});
+$("lb-unlink").addEventListener("click", async () => {
+  if (!(await askConfirm("Zuordnung des Passes zu „" + item.name + "“ lösen? Allergene, Nährwerte, Zutaten und das PDF werden entfernt, die Herkunft wird wieder „eigen“. Beim nächsten Import kann der Pass neu zugeordnet werden.", "Zuordnung lösen"))) return;
+  try {
+    await api("admin/raw-materials/" + item.id + "/label", { method: "DELETE" });
+    await loadLabel();
+    showMsg("lb-msg", "Zuordnung gelöst.", "info");
+  } catch (err) { handleError(err, "lb-msg"); }
 });
 
 // ---- Reiter Bezugsquellen (Modul 04 C1, M04-5, M04-14) ------------------------------------

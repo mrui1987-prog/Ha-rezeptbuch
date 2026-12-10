@@ -35,6 +35,7 @@ from .production.router import router as production_router
 from .production.runner import ProductionRunner
 from .exports.router import router as exports_router
 from .imports.router import router as imports_router
+from .labelpass.router import router as labelpass_router
 from .raw_materials.router import router as raw_materials_router
 from .recipes.router import router as recipes_router
 from .scales.router import router as scales_router
@@ -109,6 +110,7 @@ async def database_busy_handler(request: Request, exc: sqlite3.OperationalError)
 
 
 app.include_router(auth_router)
+app.include_router(labelpass_router)         # vor raw_materials_router: …/{id}/label
 app.include_router(raw_materials_router)
 app.include_router(dealers_router)
 app.include_router(receiving_router)

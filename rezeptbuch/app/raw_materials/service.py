@@ -40,7 +40,8 @@ _SELECT = ("SELECT * FROM (SELECT r.id, r.number, r.name, r.display_name, r.type
            "AS register_name, "
            "(SELECT count(*) FROM raw_material_barcode c WHERE c.raw_material_id = r.id) AS barcode_count, "
            "s.id AS active_source_id, s.article_no AS active_article_no, d.id AS active_dealer_id, "
-           "d.name AS active_dealer_name "
+           "d.name AS active_dealer_name, "
+           "(SELECT lb.valid_from FROM raw_material_label lb WHERE lb.raw_material_id = r.id) AS label_valid_from "
            "FROM raw_material r "
            "LEFT JOIN raw_material_source s ON s.raw_material_id = r.id AND s.is_active = 1 "
            "LEFT JOIN dealer d ON d.id = s.dealer_id "
@@ -91,6 +92,7 @@ def _to_dict(row: sqlite3.Row) -> dict:
         "interim_stocktake": bool(row["interim_stocktake"]),
         # Modul 04: Herkunft own/datenlink, Pass-Zuordnung, aktive Bezugsquelle (Preis = deren Preis, M04-14)
         "datenlink_id": row["datenlink_id"],
+        "label_valid_from": row["label_valid_from"],      # „Pass gültig ab“ (M04-15), leer = ohne Pass
         # Handelsware (H1, docs/handelsware.md 3): Pfand, Kassennummer, Verweis auf den bestandsführenden Rohstoff
         "is_deposit": bool(row["is_deposit"]),
         "register_no": row["register_no"],
@@ -220,7 +222,8 @@ def list_raw_materials(conn: sqlite3.Connection, search: str | None = None,
                        below_alert: bool = False, *, status: str | None = None, type_: str | None = None,
                        stock: str | None = None, no_price: bool = False, unused: bool = False,
                        dealer_id: int | None = None, no_source: bool = False,
-                       ids: list[int] | None = None, interim: bool = False) -> list[dict]:
+                       ids: list[int] | None = None, interim: bool = False,
+                       no_label: bool = False) -> list[dict]:
     """Liste nach Nummer sortiert. Die Suche findet Teile von Nummer, Name und Kurzname
     ohne Rücksicht auf Groß-/Kleinschreibung.
 
@@ -279,6 +282,8 @@ def list_raw_materials(conn: sqlite3.Connection, search: str | None = None,
         params.append(dealer_id)
     if no_source:
         where.append("id NOT IN (SELECT raw_material_id FROM raw_material_source)")
+    if no_label:                             # Filter „ohne Pass“ (Modul 04 C2-I)
+        where.append("type IN ('standard', 'flour') AND datenlink_id IS NULL")
     if interim:                              # Haken „Zwischeninventur“ (K03-66)
         where.append("interim_stocktake = 1")
     if ids is not None:

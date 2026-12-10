@@ -45,6 +45,16 @@ def read(reader: str, pdf: bytes, file_name: str | None) -> dict:
                             code="reader_unreachable", reason=str(exc)[:200]) from None
 
 
+def health() -> dict:
+    """``GET /v1/gesundheit`` des Lesers (Format, Version, Leser mit Schema-Fassung)."""
+    try:
+        with urllib.request.urlopen(f"{reader_url()}/v1/gesundheit", timeout=5) as res:  # noqa: S310
+            return json.loads(res.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise ConflictError("Leser nicht erreichbar – Add-on „HA-Rezeptbuch Leser“ starten.",
+                            code="reader_unreachable", reason=str(exc)[:200]) from None
+
+
 def page_image(pdf: bytes, page: int) -> bytes | None:
     """Seite als PNG vom Leser (ab Leser 0.2.0, Vorschaubild der Zuordnung); None, wenn der Leser die Seite
     nicht liefert (Seite fehlt, älterer Leser ohne Seitenbild)."""

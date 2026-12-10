@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.10.81 – Kennzeichnungspässe importieren (Modul 04, Teil C2-I)
+- Auftrag Michael 10.12.2026, 10:08 („umsetzen und nach grünem Lauf in main und in HA“). Nach dem freigegebenen Konzept docs/kennzeichnungspass-import.md (M04-1 bis M04-29, K04-1 bis K04-18). Keine Migration: die Tabellen stehen seit 0009.
+- Import/Export → „Kennzeichnungspässe (PDF)“: bis 50 PDFs, Probelauf über Add-on 3 (Leser). Bericht je Pass: bekannte Pässe über die datenlink-ID mit alt → neu, neues oder wegfallendes Allergen rot markiert, „unverändert“ und „älterer Pass“ nicht vorgehakt, mehrere PDFs desselben Produkts → nur der jüngste. Neue Pässe einem Rohstoff ohne Pass zuordnen (Namensvorschläge) oder neu anlegen (Toleranz 0 %, Typ Standard). Nicht lesbare PDFs werden gemeldet, nie übernommen.
+- „Importieren“ speichert alles in einem Schritt und prüft vorher gegen den aktuellen Stand (geändert seit dem Probelauf → nichts gespeichert). Rohstoffname bleibt immer der eigene; Herkunft wird „datenlink“. Archivierte Rohstoffe werden aktualisiert und bleiben archiviert. Anderer Pass auf einem Rohstoff mit Pass wird abgelehnt (Herstellerwechsel → neuer Rohstoff + „Rohstoff austauschen“).
+- Rohstoff → neuer Reiter „Kennzeichnung“ (nur Anzeige): Herkunftsangaben, „Pass gültig ab“, Allergene in zwei Spalten mit „enthalten / nein / keine Angabe“, Nährwerte, Zutaten, Hinweise des Lesers, Haftungshinweis, PDF öffnen, „Zuordnung lösen“ (PIN, Rückfrage).
+- PDF je Rohstoff unter `/data/kennzeichnungspaesse/` (letzter Pass). Rohstoffliste: Filter „ohne Pass“; Lese-API liefert `label_valid_from`.
+- Schnittstellen: `GET /api/v1/raw-materials/{id}/label` (ohne PIN), `POST …/admin/imports/labelpass/preview` und `…/commit`, `DELETE`/`GET …/admin/raw-materials/{id}/label(.pdf)`, `GET …/admin/readers/status`.
+- Nicht enthalten: Nährwerte am Verkaufsartikel und Nährwerte von Hand für eigene Rohstoffe (M04-29, Konzept offen), Anzeige an der Station.
+
 ## 0.10.80 – Fix: Fußleiste der Inventur läuft beim Scrollen mit
 - Meldung Michael 10.12.2026, 09:57: Bei der Inventur läuft die Leiste unten nicht mit. Ursache: `ui/common.css` setzt `transform` auf `body`; dadurch hing die Leiste (`position: fixed`) am Seitenkörper und nicht am Bild und scrollte mit der Liste weg.
 - Fußleiste („Ort · noch zu zählen hier: n“) auf `/inventur` und im Zählmodus des Scanners (`/scannen`) jetzt `position: sticky; bottom: 0`: bleibt bei jeder Scrollposition am unteren Bildrand. Nur Optik, keine Logik.
