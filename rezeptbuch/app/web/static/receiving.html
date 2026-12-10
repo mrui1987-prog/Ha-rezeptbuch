@@ -1342,7 +1342,8 @@
       info.appendChild(el("div", d.kind === "order_confirmation"
         ? "Lieferung " + date(d.expected_date) + " · " + ({ expected: "erwartet", partial: "teilweise", booked: "gebucht",
           cancelled: "storniert" }[d.status] || d.status)
-        : "Beleg vom " + date(d.doc_date) + " · " + euro(d.net_cents) + " netto", "sub"));
+        : "Beleg vom " + date(d.doc_date) + " · " + euro(d.net_cents) + " netto"
+          + (d.kind === "invoice" ? (d.prices_applied_at ? " · Preise übernommen" : " · Preise offen") : ""), "sub"));
       tr.appendChild(info);
       const a = el("td");
       a.appendChild(btn("PDF", () => openPdf(d.id, d.doc_no)));
@@ -1426,6 +1427,62 @@
   }
 
   // ------------------------------------------------------------ Zuordnung eines Belegs ansehen/ändern (M03-41/M03-42)
+  const PRICE_WHY = { same: "Preis unverändert", gpu_missing: "Gewicht je Einheit fehlt – erst eintragen",
+    no_price: "kein Preis auf der Rechnung (0 € oder Rücknahme)", no_source: "keine Bezugsquelle bei diesem Händler",
+    too_high: "Preis über 9 999,99 € – bitte Rechnung prüfen" };
+  function pricesBlock(main, id, prices, appliedAt, again) {
+    main.appendChild(el("h2", "Preise" + (appliedAt ? " · übernommen am " + date(appliedAt) : "")));
+    if (!prices.length) { main.appendChild(el("p", "Keine Rohstoff-Positionen mit Preis auf dieser Rechnung (Handelsware bekommt ihren Preis schon beim Einlesen).", "hint")); return; }
+    main.appendChild(el("p", "Preis je kg = Netto vor Skonto ÷ Menge (Hilfs- und Betriebsstoffe je Verpackungseinheit). "
+      + "Übernommen wird an der Bezugsquelle; ist sie aktiv, gilt der Preis für den Rohstoff. Haken abwählen, was nicht übernommen werden soll.", "hint"));
+    const pick = new Set();
+    const t = el("table", null, "simple");
+    prices.forEach((p) => {
+      const tr = el("tr");
+      const box = el("td");
+      if (p.status === "change") {
+        const cb = el("input"); cb.type = "checkbox"; cb.checked = p.checked;
+        cb.style.width = "1.6em"; cb.style.height = "1.6em";
+        if (p.checked) pick.add(p.raw_material_id);
+        cb.addEventListener("change", () => { if (cb.checked) pick.add(p.raw_material_id); else pick.delete(p.raw_material_id); count(); });
+        box.appendChild(cb);
+      }
+      tr.appendChild(box);
+      const info = el("td");
+      info.appendChild(el("div", p.number + " " + p.name));
+      const per = " / " + p.per;
+      info.appendChild(el("div", euro(p.old_cents) + per + "  →  " + (p.new_cents === null ? "–" : euro(p.new_cents) + per)
+        + " · Pos. " + p.line_nos.join(", ") + (p.unit_code ? " · " + fmtMilli(p.qty_milli, p.unit_code) : ""), "sub"));
+      const notes = [];
+      if (p.status !== "change") notes.push(PRICE_WHY[p.status] || p.status);
+      if (!p.active && p.status === "change") notes.push("Bezugsquelle nicht aktiv – Rohstoffpreis bleibt");
+      if (p.newer_doc) notes.push("neuere Rechnung " + p.newer_doc + " schon übernommen");
+      if (p.archived) notes.push("archiviert");
+      if (notes.length) info.appendChild(el("div", notes.join(" · "), "sub"));
+      tr.appendChild(info);
+      const c = el("td");
+      if (p.status === "gpu_missing") c.appendChild(btn("Gewicht eintragen", async () => {
+        const g = await askGpu(p.unit_code || "", p.name);
+        if (!g) return;
+        try { await RB.api("admin/receiving/invoices/" + id + "/price-gpu", { method: "POST", body: { raw_material_id: p.raw_material_id, grams_per_unit: g } }); again(); }
+        catch (e) { fail(e); }
+      }));
+      tr.appendChild(c);
+      t.appendChild(tr);
+    });
+    main.appendChild(t);
+    const go = btn("", async () => {
+      try {
+        const r = await RB.api("admin/receiving/invoices/" + id + "/apply-prices", { method: "POST", body: { raw_material_ids: Array.from(pick) } });
+        msg(r.applied.length ? r.applied.length + " Preis(e) übernommen." : "Rechnung durchgesehen, keine Preise geändert.", "blue");
+        again();
+      } catch (e) { fail(e); }
+    }, "primary");
+    function count() { go.textContent = pick.size ? "Preise übernehmen (" + pick.size + ")" : "Ohne Preisänderung als durchgesehen markieren"; }
+    count();
+    main.appendChild(go);
+  }
+
   async function showAssignment(id, back) {
     stopCam();
     let a;
@@ -1476,6 +1533,9 @@
         main.appendChild(t);
       }
     }
+
+    // Preise aus der Rechnung (W2b): alt → neu je Rohstoff, vorgehakt, „Preise übernehmen“
+    if (a.kind === "invoice") pricesBlock(main, id, a.prices || [], a.prices_applied_at, again);
 
     // Zuordnung je Position (M03-42)
     main.appendChild(el("h2", "Zuordnung"));

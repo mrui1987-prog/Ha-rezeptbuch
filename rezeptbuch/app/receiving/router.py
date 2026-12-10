@@ -81,6 +81,24 @@ def rebook(doc_id: int, line_id: int, payload: dict = Body(default={}), db: sqli
     return service.rebook(db, doc_id, line_id, payload)
 
 
+@router.get("/admin/receiving/invoices/{doc_id}/prices", dependencies=admin)
+def invoice_prices(doc_id: int, db: sqlite3.Connection = Depends(get_db)):
+    """Preisvorschläge der Rechnung je Rohstoff, alt → neu (W2b)."""
+    return service.invoice_prices(db, doc_id)
+
+
+@router.post("/admin/receiving/invoices/{doc_id}/apply-prices", dependencies=admin)
+def apply_prices(doc_id: int, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
+    """{"raw_material_ids": [...]} – gewählte Preise an die Bezugsquelle übernehmen."""
+    return service.apply_prices(db, doc_id, payload)
+
+
+@router.post("/admin/receiving/invoices/{doc_id}/price-gpu", dependencies=admin)
+def price_gpu(doc_id: int, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
+    """{"raw_material_id": n, "grams_per_unit": g} – fehlendes Gewicht je Einheit nachtragen."""
+    return service.set_price_gpu(db, doc_id, payload)
+
+
 @router.get("/receiving/deliveries")
 def deliveries(db: sqlite3.Connection = Depends(get_db)):
     return service.list_deliveries(db)

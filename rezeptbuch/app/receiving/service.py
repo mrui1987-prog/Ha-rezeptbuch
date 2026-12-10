@@ -2,7 +2,7 @@
 
 Ablauf: AB hochladen (Add-on 3 liest) → Probelauf mit Zuordnung → speichern als erwarteter Zugang
 (bucht nichts) → am Liefertag abhaken/ändern/Ersatz/Rückstand → buchen (eine Transaktion, W3).
-Rechnung und Gutschrift folgen mit W2.
+Rechnung und Gutschrift: W2a (Einlesen, Buchungsgruppen), W2b (Preise aus der Rechnung, 0.10.79).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from ..db import transaction
 from ..db.connection import default_db_path
 from ..errors import ConflictError, NotFoundError, ValidationError
 from ..raw_materials import service as raw_materials, sources, stock
-from ..raw_materials.models import AID_UNIT, GOODS_UNIT, normalize_text
+from ..raw_materials.models import AID_UNIT, GOODS_UNIT, euro_text, normalize_text
 from ..readers import client
 
 READER = "baeko-beleg"
@@ -643,7 +643,7 @@ def get_delivery(conn: sqlite3.Connection, doc_id: int) -> dict:
 
 def list_documents(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute("SELECT d.id, d.kind, d.doc_no, d.doc_date, d.expected_date, d.status, d.created_at, d.booked_at, "
-                        "d.net_cents, d.file_name, dl.name AS dealer_name, (SELECT count(*) FROM receiving_line l "
+                        "d.net_cents, d.file_name, d.prices_applied_at, dl.name AS dealer_name, (SELECT count(*) FROM receiving_line l "
                         "WHERE l.document_id = d.id) AS lines, (SELECT count(*) FROM receiving_line l WHERE "
                         "l.document_id = d.id AND l.delivered_qty_milli > 0) AS booked_lines FROM receiving_document d "
                         "JOIN dealer dl ON dl.id = d.dealer_id ORDER BY d.id DESC LIMIT 300").fetchall()
@@ -960,6 +960,145 @@ def rebook(conn: sqlite3.Connection, doc_id: int, line_id: int, payload: dict | 
         return {"status": "booked", "ab_doc_no": None, "grams": grams}
 
 
+# -- Preise aus der Rechnung (W2b, docs/wareneingang.md 5, K03-25) -------------------------
+#
+# Preis je kg = Netto vor Skonto ÷ Menge in kg (Hilfs- und Betriebsstoff: je Verpackungseinheit).
+# Mehrere Positionen desselben Rohstoffs auf einer Rechnung werden zusammengerechnet (Mittel nach Menge).
+# Übernahme an der Bezugsquelle des Händlers; ist sie aktiv, gilt der Preis für den Rohstoff (M04-14).
+# Handelsware bekommt ihren Stückpreis schon beim Einlesen (K03-88), Ersatz/Strecke/sonstige nie (W7).
+
+MAX_PRICE_CENTS = 999_999
+
+
+def _price_grams(conn, line, dealer_id: int, rm_type: str) -> int | None:
+    """Menge der Position in Gramm (Hilfs- und Betriebsstoff: VE × 1000) – Grundlage für den Preis je kg."""
+    if line["unit_code"] == "KG" or rm_type == "aid":
+        return line["qty_milli"]
+    gpu = _gpu_for(conn, line, dealer_id)
+    return line["qty_milli"] * gpu // 1000 if gpu else None
+
+
+def _newer_invoice(conn, doc, rm_id: int) -> str | None:
+    """Neuere Rechnung desselben Händlers mit übernommenen Preisen für diesen Rohstoff (Belegnummer)?"""
+    row = conn.execute(
+        "SELECT d.doc_no FROM receiving_document d JOIN receiving_line l ON l.document_id = d.id "
+        "WHERE d.kind = 'invoice' AND d.dealer_id = ? AND d.id != ? AND d.prices_applied_at IS NOT NULL "
+        "AND l.target = 'raw_material' AND l.raw_material_id = ? "
+        "AND (coalesce(d.doc_date, '') > coalesce(?, '') OR (coalesce(d.doc_date, '') = coalesce(?, '') AND d.id > ?)) "
+        "ORDER BY d.doc_date DESC, d.id DESC LIMIT 1",
+        (doc["dealer_id"], doc["id"], rm_id, doc["doc_date"], doc["doc_date"], doc["id"])).fetchone()
+    return row["doc_no"] if row else None
+
+
+def invoice_prices(conn: sqlite3.Connection, doc_id: int) -> list[dict]:
+    """Preisvorschläge einer Rechnung je Rohstoff: alt → neu, vorgehakt, wenn sich der Preis ändert."""
+    doc = _doc(conn, doc_id)
+    if doc["kind"] != "invoice":
+        return []
+    rows = conn.execute(
+        "SELECT l.*, r.name AS rm_name, r.number AS rm_number, r.type AS rm_type, r.unit_label AS rm_unit_label, "
+        "r.archived AS rm_archived FROM receiving_line l JOIN raw_material r ON r.id = l.raw_material_id "
+        "WHERE l.document_id = ? AND l.target = 'raw_material' AND r.type != 'goods' ORDER BY l.line_no",
+        (doc_id,)).fetchall()
+    per: dict[int, dict] = {}
+    for l in rows:
+        item = per.setdefault(l["raw_material_id"], {
+            "raw_material_id": l["raw_material_id"], "number": l["rm_number"], "name": l["rm_name"],
+            "type": l["rm_type"], "per": (l["rm_unit_label"] or "VE") if l["rm_type"] == "aid" else "kg",
+            "archived": bool(l["rm_archived"]), "line_nos": [], "unit_code": l["unit_code"], "qty_milli": 0,
+            "net_cents": 0, "grams": 0, "gpu_missing": False, "skipped": False})
+        item["line_nos"].append(l["line_no"])
+        if l["net_cents"] is None or l["net_cents"] <= 0 or l["qty_milli"] <= 0:
+            item["skipped"] = True                 # Nullpreis/Gratisware/Rücknahme: kein Preis daraus
+            continue
+        grams = _price_grams(conn, l, doc["dealer_id"], l["rm_type"])
+        if not grams:
+            item["gpu_missing"] = True
+            continue
+        if item["unit_code"] != l["unit_code"]:
+            item["unit_code"] = None               # gemischte Einheiten – Menge nur in g anzeigen
+        item["qty_milli"] += l["qty_milli"]
+        item["net_cents"] += l["net_cents"]
+        item["grams"] += grams
+    out = []
+    for rm_id, item in per.items():
+        src = conn.execute("SELECT id, price_cents_per_kg, is_active FROM raw_material_source "
+                           "WHERE raw_material_id = ? AND dealer_id = ?", (rm_id, doc["dealer_id"])).fetchone()
+        rm = conn.execute("SELECT price_cents_per_kg FROM raw_material WHERE id = ?", (rm_id,)).fetchone()
+        item["old_cents"] = src["price_cents_per_kg"] if src else rm["price_cents_per_kg"]
+        item["active"] = bool(src["is_active"]) if src else not sources.has_sources(conn, rm_id)
+        item["new_cents"] = round(item["net_cents"] * 1000 / item["grams"]) if item["grams"] else None
+        item["newer_doc"] = _newer_invoice(conn, doc, rm_id)
+        if item["gpu_missing"] and item["new_cents"] is None:
+            item["status"] = "gpu_missing"
+        elif item["new_cents"] is None:
+            item["status"] = "no_price"
+        elif src is None and sources.has_sources(conn, rm_id):
+            item["status"] = "no_source"
+        elif item["new_cents"] > MAX_PRICE_CENTS:
+            item["status"] = "too_high"
+        elif item["new_cents"] == item["old_cents"]:
+            item["status"] = "same"
+        else:
+            item["status"] = "change"
+        item["checked"] = item["status"] == "change" and not item["newer_doc"] and not item["archived"]
+        del item["grams"]
+        out.append(item)
+    return out
+
+
+def set_price_gpu(conn: sqlite3.Connection, doc_id: int, payload: dict) -> list[dict]:
+    """Fehlendes Gewicht je Mengeneinheit für die Preisrechnung an der Bezugsquelle eintragen."""
+    rm_id = _int(payload.get("raw_material_id"), "raw_material_id", minimum=1)
+    with transaction(conn):
+        doc = _doc(conn, doc_id)
+        line = conn.execute("SELECT * FROM receiving_line WHERE document_id = ? AND raw_material_id = ? "
+                            "AND target = 'raw_material' AND unit_code != 'KG' ORDER BY line_no LIMIT 1",
+                            (doc_id, rm_id)).fetchone()
+        if line is None:
+            raise NotFoundError("Position nicht gefunden.", code="not_found")
+        gpu = _gpu(payload.get("grams_per_unit"), "grams_per_unit", unit=line["unit_code"])
+        _attach_source(conn, rm_id, doc["dealer_id"], line["article_no"], line["unit_code"], gpu,
+                       f"Pos. {line['line_no']} ({line['description']})")
+    return invoice_prices(conn, doc_id)
+
+
+def apply_prices(conn: sqlite3.Connection, doc_id: int, payload: dict) -> dict:
+    """„Preise übernehmen“: gewählte Rohstoffe bekommen den Rechnungspreis an der Bezugsquelle des Händlers.
+    Die Rechnung gilt danach als durchgesehen (auch mit leerer Auswahl)."""
+    ids = payload.get("raw_material_ids")
+    if not isinstance(ids, list):
+        raise ValidationError("Auswahl fehlt.", field="raw_material_ids")
+    wanted = {_int(x, "raw_material_ids", minimum=1) for x in ids}
+    applied = []
+    with transaction(conn):
+        doc = _doc(conn, doc_id)
+        if doc["kind"] != "invoice":
+            raise ConflictError("Preise gibt es nur aus Rechnungen.", code="not_invoice")
+        props = {p["raw_material_id"]: p for p in invoice_prices(conn, doc_id)}
+        for rm_id in sorted(wanted):
+            p = props.get(rm_id)
+            if p is None:
+                raise NotFoundError("Rohstoff steht nicht auf dieser Rechnung.", code="not_found")
+            if p["status"] not in ("change", "same"):
+                raise ConflictError(f"{p['name']}: Preis nicht übernehmbar.", code="price_" + p["status"])
+            if p["status"] == "same":
+                continue
+            text = euro_text(p["new_cents"])
+            src = conn.execute("SELECT id FROM raw_material_source WHERE raw_material_id = ? AND dealer_id = ?",
+                               (rm_id, doc["dealer_id"])).fetchone()
+            if src is not None:
+                sources.update_in_tx(conn, rm_id, src["id"], {"price_per_kg": text})
+            else:                                   # Rohstoff ganz ohne Bezugsquelle: Preis direkt am Rohstoff
+                conn.execute("UPDATE raw_material SET price_cents_per_kg = ?, price_changed_at = "
+                             "strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?", (p["new_cents"], rm_id))
+            applied.append({"raw_material_id": rm_id, "name": p["name"], "old_cents": p["old_cents"],
+                            "new_cents": p["new_cents"], "active": p["active"]})
+        conn.execute("UPDATE receiving_document SET prices_applied_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+                     "WHERE id = ?", (doc_id,))
+    return {"applied": applied, "prices": invoice_prices(conn, doc_id)}
+
+
 def assignment(conn: sqlite3.Connection, doc_id: int) -> dict:
     """Zuordnung eines gespeicherten Belegs ansehen (Archiv, Taste „Zuordnung“)."""
     doc = _doc(conn, doc_id)
@@ -990,7 +1129,8 @@ def assignment(conn: sqlite3.Connection, doc_id: int) -> dict:
             "id": doc["id"], "kind": doc["kind"], "kind_text": KIND_TEXT[doc["kind"]], "doc_no": doc["doc_no"],
             "doc_date": doc["doc_date"], "dealer_name": doc["dealer_name"], "billing": doc["kind"] != "order_confirmation",
             "groups": booking.list_groups(conn) if doc["kind"] != "order_confirmation" else None,
-            "lines": lines, "reconcile": reconcile(conn, doc_id)}
+            "lines": lines, "reconcile": reconcile(conn, doc_id),
+            "prices": invoice_prices(conn, doc_id), "prices_applied_at": doc["prices_applied_at"]}
 
 
 def _release_article_no(conn, rm_id: int | None, dealer_id: int, article_no: str | None) -> None:

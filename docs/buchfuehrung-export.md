@@ -44,7 +44,7 @@ Beispiel BÄKO 5.10.: Brutto 1 559,69 · MwSt. 111,20 · Netto 1 448,49 = Leergu
 
 ## 5. Ablauf
 
-1. Rechnung oder Gutschrift hochladen (Seite Wareneingang, PIN) → Leser Add-on 3 → Positionen zuordnen wie bei der AB (bekannte automatisch, unbekannte über die Tasten) → speichern. Kein Bestand, keine Preise (W2b).
+1. Rechnung oder Gutschrift hochladen (Seite Wareneingang, PIN) → Leser Add-on 3 → Positionen zuordnen wie bei der AB (bekannte automatisch, unbekannte über die Tasten) → speichern. Kein Bestand. Preise übernimmt seit 0.10.79 der Abschnitt „Preise“ in derselben Ansicht (W2b, docs/wareneingang.md 5).
 2. Admin → „Buchungsgruppen prüfen“: ungeprüfte Artikel abhaken oder umstellen.
 3. Admin → „Export Buchführung“, Monat wählen → .xlsx. Hinweis, wenn noch ungeprüfte Artikel im Monat stecken.
 

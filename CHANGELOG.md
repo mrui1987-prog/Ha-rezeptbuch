@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.10.79 – Preise aus der Rechnung übernehmen (Wareneingang W2b)
+- Meldung Michael 10.12.2026: Rechnungsimport bucht, übernimmt aber keinen Preis. W2b vorgezogen (Michael 10.12.2026, 09:47). Migration 0022 (`receiving_document.prices_applied_at`).
+- Ansicht „Zuordnung“ einer Rechnung hat den neuen Abschnitt „Preise“: je Rohstoff alt → neu, Preis je kg = Netto vor Skonto ÷ Menge (Hilfs- und Betriebsstoffe je VE), mehrere Positionen gemittelt; geänderte Preise vorgehakt, abwählbar. „Preise übernehmen“ schreibt an die Bezugsquelle des Händlers; ist sie aktiv, gilt der Preis für den Rohstoff („Preis geändert am“ automatisch).
+- Nicht vorgehakt, wenn eine neuere Rechnung für den Rohstoff schon übernommen ist (ältere Rechnungen nachträglich durchsehen ohne Preise zurückzudrehen). Fehlt „g je Mengeneinheit“, Taste „Gewicht eintragen“.
+- Archiv zeigt je Rechnung „Preise offen“ bzw. „Preise übernommen“. Schon eingelesene Rechnungen lassen sich dort über „Zuordnung“ nachträglich übernehmen.
+
 ## 0.10.78 – Festes Grundbild, Icon und Logo (HA-App-Regeln)
 - App-Regel von Home Assistant (docs/app-regeln-ha.md, Schritt 3): Dockerfile mit festem `FROM ghcr.io/home-assistant/base-python:3.12-alpine3.22` (Mehrarchitektur-Abbild); `build.yaml` entfällt, `BUILD_FROM` wird nicht mehr gebraucht (Supervisor übergibt es seit 2026.04 nicht mehr). `icon.png` und `logo.png` ergänzt (Ähre auf braunem Grund, Platzhalter). Neuer GitHub-Probebau `build-rezeptbuch` (amd64, aarch64). Am Programm ändert sich nichts.
 

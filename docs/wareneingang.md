@@ -67,6 +67,7 @@ Jede Belegposition wird über **Händler + Artikelnummer** gesucht:
 
 - **AB-Preis:** nur Hinweis („freibleibend“), wird nie übernommen.
 - **Rechnung:** Preis je kg = **Netto vor Skonto ÷ Menge in kg**; Anzeige alt → neu je Bezugsquelle, **alle vorgehakt**, abwählbar; Übernahme an der **Bezugsquelle**, ist sie aktiv, gilt der Preis für den Rohstoff (M04-14), „Preis geändert am“ automatisch.
+- **Umsetzung W2b (0.10.79, Migration 0022, Michael 10.12.2026):** Abschnitt „Preise“ in der Ansicht „Zuordnung“ jeder Rechnung (öffnet direkt nach dem Hochladen, später über Archiv → „Zuordnung“). Mehrere Positionen desselben Rohstoffs werden nach Menge gemittelt; Positionen mit 0 € oder Rücknahme geben keinen Preis; Hilfs- und Betriebsstoffe je Verpackungseinheit; Einheit ≠ KG braucht „g je ME“ (Taste „Gewicht eintragen“). Vorgehakt nur bei geändertem Preis und wenn keine **neuere** Rechnung desselben Händlers für den Rohstoff schon übernommen ist. „Preise übernehmen“ (bzw. ohne Haken „als durchgesehen markieren“) setzt `receiving_document.prices_applied_at`; das Archiv zeigt „Preise offen/übernommen“. Handelsware weiter automatisch beim Einlesen (K03-88). Schnittstellen: `GET /admin/receiving/invoices/{id}/prices`, `POST …/apply-prices` (`raw_material_ids`), `POST …/price-gpu`.
 - **Gutschrift, Ersatz, Strecke, sonstige Artikel:** kein Preis an Rohstoffen. Sonstige Artikel merken sich den letzten Preis je Einheit nur als Info.
 
 ## 6. Datenmodell (Migration: nächste freie Nummer nach S1/I1, K03-61)
