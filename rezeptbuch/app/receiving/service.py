@@ -20,7 +20,7 @@ from ..db import transaction
 from ..db.connection import default_db_path
 from ..errors import ConflictError, NotFoundError, ValidationError
 from ..raw_materials import service as raw_materials, sources, stock
-from ..raw_materials.models import AID_UNIT, GOODS_UNIT, euro_text, normalize_text
+from ..raw_materials.models import AID_UNIT, GOODS_UNIT, euro_text, normalize_text, pieces_gpu
 from ..readers import client
 
 READER = "baeko-beleg"
@@ -47,11 +47,14 @@ def pieces_hint(pack_text: str | None, unit_code: str | None) -> int | None:
 
 def _goods_gpu(conn, rm_id: int, dealer_id: int, unit_code: str | None) -> int | None:
     """Handelsware: Stück je Liefereinheit × 1000 von der Bezugsquelle; Einheit ST = 1 Stück."""
-    row = conn.execute("SELECT grams_per_unit FROM raw_material_source WHERE raw_material_id = ? AND dealer_id = ?",
+    row = conn.execute("SELECT grams_per_unit, unit_code FROM raw_material_source WHERE raw_material_id = ? AND dealer_id = ?",
                        (rm_id, dealer_id)).fetchone()
-    if row and row["grams_per_unit"]:
+    # „Stück je Einheit“ gilt nur für die Einheit, für die es eingetragen wurde (Stück je ST ≠ Stück je KG)
+    if row and row["grams_per_unit"] and (row["unit_code"] or "").upper() in ("", (unit_code or "").upper()):
         return row["grams_per_unit"]
-    return GOODS_UNIT if (unit_code or "").upper() in ("ST", "KG") else None
+    # nur Einheit ST ist ohne Angabe eindeutig 1 Stück; KG braucht das Stückgewicht (Befund Michael 10.12.2026)
+    return GOODS_UNIT if (unit_code or "").upper() == "ST" else None
+
 
 
 def documents_dir() -> Path:
@@ -261,8 +264,9 @@ def _preview(conn, res: dict, sha: str) -> dict:
             goods = hit["type"] == "goods"
             line.update(target="raw_material", raw_material_id=hit["raw_material_id"], raw_material_name=hit["name"],
                         raw_material_type=hit["type"],
-                        needs_gpu=line["unit_code"] not in (("KG", "ST") if goods else ("KG",)) and hit["type"] != "aid"
-                        and not hit["grams_per_unit"] and not billing)
+                        needs_gpu=line["unit_code"] not in (("ST",) if goods else ("KG",)) and hit["type"] != "aid"
+                        and not (_goods_gpu(conn, hit["raw_material_id"], dealer_id, line["unit_code"]) if goods
+                                 else hit["grams_per_unit"]) and not billing)
             if goods:
                 line.update(gpu_kind="pieces", pieces_hint=pieces_hint(p.get("gebinde_text"), line["unit_code"]))
         elif other:
@@ -313,7 +317,7 @@ def _pieces(value, line: dict, where: str) -> int:
     if value in (None, ""):
         raise ValidationError(f"{where}: Stück je {UNIT_WORDS.get(line['unit_code'], line['unit_code'])} fehlt.",
                               field=f"{line['line_no']}.pieces_per_unit", code="pieces_missing")
-    return _int(value, f"{line['line_no']}.pieces_per_unit", minimum=1, maximum=10000) * GOODS_UNIT
+    return pieces_gpu(value, f"{line['line_no']}.pieces_per_unit")
 
 
 def _gpu(value, field: str, where: str = "", unit: str = "") -> int:
@@ -569,12 +573,15 @@ def clear_substitute(conn: sqlite3.Connection, rm_id: int) -> None:
 # -- Lieferungen ---------------------------------------------------------------------------
 
 def _gpu_for(conn, line, dealer_id: int) -> int | None:
-    if line["unit_code"] == "KG":
-        return 1000
-    if line["grams_per_unit_used"]:
+    if line["grams_per_unit_used"] and line["unit_code"] != "KG":
         return line["grams_per_unit_used"]
     if line["raw_material_id"] is None:
-        return None
+        return 1000 if line["unit_code"] == "KG" else None
+    if line["unit_code"] == "KG":
+        # Handelsware zählt Stück: auch bei Einheit KG über „Stück je kg“ der Bezugsquelle (Befund 10.12.2026)
+        rm_type = conn.execute("SELECT type FROM raw_material WHERE id = ?", (line["raw_material_id"],)).fetchone()
+        if rm_type is None or rm_type["type"] != "goods":
+            return 1000
     row = conn.execute("SELECT r.type, s.grams_per_unit FROM raw_material r LEFT JOIN raw_material_source s "
                        "ON s.raw_material_id = r.id AND s.dealer_id = ? WHERE r.id = ?",
                        (dealer_id, line["raw_material_id"])).fetchone()
@@ -796,8 +803,7 @@ def book(conn: sqlite3.Connection, doc_id: int, payload: dict, *, tx: bool = Tru
             elif target in ("raw_material", "substitute"):
                 gpu = _gpu_for(conn, line, doc["dealer_id"])
                 if gpu is None and qty and item.get("pieces_per_unit") not in (None, ""):
-                    gpu = _int(item.get("pieces_per_unit"), f"lines.{i}.pieces_per_unit", minimum=1,
-                               maximum=10000) * GOODS_UNIT
+                    gpu = pieces_gpu(item.get("pieces_per_unit"), f"lines.{i}.pieces_per_unit")
                     if line["article_no"]:
                         _attach_source(conn, rm_id, doc["dealer_id"], line["article_no"], line["unit_code"], gpu)
                 if gpu is None and qty:

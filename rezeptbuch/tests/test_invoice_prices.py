@@ -6,7 +6,7 @@ from app.errors import ConflictError
 from app.raw_materials import service as rms
 from app.receiving import service as rec
 from tests.test_booking import inv, upload, wpos
-from tests.test_receiving import env, load, mehl, position  # noqa: F401  (Fixture env)
+from tests.test_receiving import ab, env, load, mehl, position  # noqa: F401  (Fixture env)
 
 
 def price(conn, rm_id):
@@ -114,3 +114,34 @@ def test_zero_price_and_credit_note_give_no_price(conn, env):
     assert rec.invoice_prices(conn, g["id"]) == []
     with pytest.raises(ConflictError):
         rec.apply_prices(conn, g["id"], {"raw_material_ids": []})
+
+
+def test_goods_billed_by_kg_uses_piece_weight(conn, env):
+    """Befund Michael 10.12.2026: Schoko-Weihnachtsmann ca. 11 g, abgerechnet in kg. Stück je kg aus dem Stückgewicht
+    (1000 ÷ 11 = 90,909), Preis je Stück und Bestand in Stück – nicht 1 kg = 1 Stück."""
+    doc = inv("RE9", [wpos(1, "1001", "771724", "Reu Schoko Creme Weihn Männer ca 11g", 17400, menge=15000, me="KG")])
+    env.append(doc)
+    pre = rec.upload(conn, b"%PDF-1.4 RE9", "re.pdf")
+    line = pre["lines"][0]
+    assert line["target"] == "unknown"
+    saved = rec.commit(conn, {"token": pre["token"], "decisions": {"1": {"action": "goods_new", "pieces_per_unit": "90,909",
+                                                                          "booking_group_id": 5}}})
+    rm_id = saved["lines"][0]["raw_material_id"]
+    src = conn.execute("SELECT grams_per_unit, price_cents_per_kg FROM raw_material_source WHERE raw_material_id = ?",
+                       (rm_id,)).fetchone()
+    assert src["grams_per_unit"] == 90909 and src["price_cents_per_kg"] == 13      # 174 € ÷ 1 364 Stück
+    r = rec.reconcile(conn, saved["id"])[0]
+    rec.rebook(conn, saved["id"], r["line_id"])
+    assert conn.execute("SELECT stock_g FROM raw_material WHERE id = ?", (rm_id,)).fetchone()[0] == 15000 * 90909 // 1000
+
+
+def test_known_goods_by_kg_without_pieces_asks(conn, env):
+    gid = rms.create_raw_material(conn, {"name": "Schoko-Männer", "type": "goods", "unit_label": "Stück"})["id"]
+    load(conn, env, [position(1, "771724", "Schoko-Männer", 2000, me="ST")], {"1": {"action": "goods_assign",
+                                                                                   "raw_material_id": gid}})
+    env.append(inv("RE10", [wpos(1, "1001", "771724", "Schoko-Männer", 1000, menge=1000, me="KG")]))
+    pre = rec.upload(conn, b"%PDF-1.4 RE10", "re.pdf")
+    assert pre["lines"][0]["needs_gpu"] is False          # Rechnung: Gewicht nicht Pflicht beim Einlesen
+    env.append(ab([position(1, "771724", "Schoko-Männer", 1000, me="KG")], "AT2"))
+    pre = rec.upload(conn, b"%PDF-1.4 AT2", "ab.pdf")
+    assert pre["lines"][0]["needs_gpu"] is True and pre["lines"][0]["gpu_kind"] == "pieces"

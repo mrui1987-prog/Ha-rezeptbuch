@@ -278,3 +278,18 @@ def validate(data: dict, *, base: dict | None = None) -> dict:
         "delivery_pack_g": pack_size,
         "delivery_pack_label": pack_label,
     }
+
+
+def pieces_gpu(value, field: str) -> int:
+    """Stück je Liefereinheit (auch mit Komma, z. B. 90,909 Stück je kg bei 11 g je Stück) → Stück × 1000."""
+    if isinstance(value, bool):
+        raise ValidationError("Zahl erwartet.", field=field)
+    if isinstance(value, str):
+        value = value.strip().replace(",", ".")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValidationError("Ungültige Stückzahl.", field=field, code="pieces_invalid") from None
+    if not 0 < number <= 100000:
+        raise ValidationError("Stückzahl je Einheit: größer 0 bis 100 000.", field=field, code="pieces_invalid")
+    return max(1, round(number * GOODS_UNIT))

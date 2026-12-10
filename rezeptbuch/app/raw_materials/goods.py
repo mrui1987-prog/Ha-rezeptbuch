@@ -19,7 +19,7 @@ from ..booking import service as booking
 from ..db import transaction
 from ..errors import ConflictError, NotFoundError, ValidationError
 from . import service, sources, stock
-from .models import GOODS_UNIT, TYPE_TEXT, normalize_text
+from .models import GOODS_UNIT, TYPE_TEXT, normalize_text, pieces_gpu
 
 GRAM_TYPES = ("standard", "flour")
 UNIT_TYPES = ("aid", "goods")
@@ -316,11 +316,10 @@ def other_to(conn: sqlite3.Connection, other_id: int, payload: dict, *, keep: bo
         else:
             deposit = payload.get("is_deposit")
             data["is_deposit"] = deposit if isinstance(deposit, bool) else o["booking_group_id"] == booking.LEERGUT
-            pieces = _pos_int(payload.get("pieces_per_unit"), "pieces_per_unit", "Stück je Liefereinheit",
-                              required=False, maximum=10000)
-            if pieces is None and unit == "ST":
+            pieces = payload.get("pieces_per_unit")
+            if pieces in (None, "") and unit == "ST":
                 pieces = 1
-            gpu = pieces * GOODS_UNIT if pieces else None
+            gpu = pieces_gpu(pieces, "pieces_per_unit") if pieces not in (None, "") else None
         new_id = service.create_in_tx(conn, data, SOURCE)
         if o["booking_group_id"]:
             booking.set_article_group(conn, raw_material_id=new_id, group_id=o["booking_group_id"],

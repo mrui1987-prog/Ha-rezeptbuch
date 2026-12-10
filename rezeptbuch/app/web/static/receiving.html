@@ -196,9 +196,19 @@
   function isMaterial(r) { return r.type !== "aid" && r.type !== "goods"; }
 
   // Stück je Liefereinheit (Handelsware, K03-73): Vorbelegung aus dem Gebindetext, z. B. „24 ST à …“
+  // Stück je kg aus dem Stückgewicht: „ca. 11 g“ → 90,909 Stück je kg (Befund Michael 10.12.2026)
+  function perKg(grams) { const g = parseFloat(String(grams).replace(",", ".")); return g > 0 ? Math.round(1000000 / g) / 1000 : null; }
+  function numDe(n) { return String(n).replace(".", ","); }
   async function askPieces(line) {
     const unit = line.unit_code;
     if (unit === "ST") return 1;
+    if (unit === "KG") {
+      const g = await RB.numpad({ nearTap: true, title: "Wie schwer ist 1 Stück?",
+        text: (line.description || "") + " – abgerechnet in kg, gezählt wird in Stück. Gewicht eines Stücks in Gramm (z. B. 11).",
+        unit: "g", decimal: true });
+      if (g === null || g === "") return null;
+      return perKg(g);
+    }
     const v = await RB.numpad({ nearTap: true, title: "Wie viele Stück hat 1 " + uw(unit) + "?",
       text: (line.description || "") + (line.pack_text ? " (" + line.pack_text + ")" : "") + " – gezählt wird in Stück",
       unit: "Stück", decimal: false, value: line.pieces_hint ? String(line.pieces_hint) : undefined });
@@ -663,7 +673,8 @@
                    goods_assign: "→ Handelsware ", goods_new: "→ neu (Handelsware): ",
                    other: "→ Sonstiger Artikel", substitute: "→ Ersatz für " }[action];
     state.textContent = text + (extra.name || "") + (extra.grams_per_unit ? " · " + extra.grams_per_unit + " g je " + uw(line.unit_code) : "")
-      + (extra.pieces_per_unit ? " · " + extra.pieces_per_unit + " Stück je " + uw(line.unit_code) : "")
+      + (extra.pieces_per_unit ? (line.unit_code === "KG" ? " · 1 Stück ≈ " + numDe(Math.round(1000000 / extra.pieces_per_unit) / 1000) + " g"
+        : " · " + extra.pieces_per_unit + " Stück je " + uw(line.unit_code)) : "")
       + (extra.is_deposit ? " · Pfand" : "")
       + (copied ? " (wie Pos. " + copied + ")" : "");
     // gleicher Artikel nochmal im Beleg (z. B. Pfand): Entscheidung übernehmen, solange dort noch nichts gewählt ist
@@ -717,15 +728,20 @@
         pieces.value = line.pieces_hint ? String(line.pieces_hint) : (line.unit_code === "ST" ? "1" : "");
         const dep = el("input"); dep.type = "checkbox"; dep.checked = Boolean(line.deposit_hint);
         const wrap = el("div"); wrap.appendChild(el("label", "Name")); wrap.appendChild(name);
-        wrap.appendChild(el("label", "Stück je " + uw(line.unit_code) + (line.pack_text ? " (" + line.pack_text + ")" : "")));
+        const byWeight = line.unit_code === "KG";
+        if (byWeight) { pieces.value = ""; pieces.inputMode = "decimal"; }
+        wrap.appendChild(el("label", byWeight ? "Gewicht je Stück in g (abgerechnet in kg, gezählt in Stück)"
+          : "Stück je " + uw(line.unit_code) + (line.pack_text ? " (" + line.pack_text + ")" : "")));
         wrap.appendChild(pieces);
         const dl = el("label"); dl.appendChild(dep); dl.appendChild(document.createTextNode(" Pfand (Kiste, Flasche)"));
         dl.style.display = "flex"; dl.style.gap = ".6em"; dl.style.alignItems = "center";
         wrap.appendChild(dl);
         if (line.deposit_hint) wrap.appendChild(el("p", "Vorgehakt: der Beleg weist den Artikel als Pfand/Leergut aus.", "hint"));
         const ok = await RB.dialog({ nearTap: true, title: "Neue Handelsware", content: wrap, buttons: [{ label: "Abbrechen", value: false },
-          { label: "Übernehmen", value: true, kind: "primary", check: () => name.value.trim() !== "" && parseInt(pieces.value, 10) > 0 }] });
-        if (ok) decide(line, card, state, decisions, "goods_new", { name: name.value.trim(), pieces_per_unit: parseInt(pieces.value, 10),
+          { label: "Übernehmen", value: true, kind: "primary", check: () => name.value.trim() !== ""
+            && (byWeight ? perKg(pieces.value) > 0 : parseInt(pieces.value, 10) > 0) }] });
+        if (ok) decide(line, card, state, decisions, "goods_new", { name: name.value.trim(),
+                                                                    pieces_per_unit: byWeight ? perKg(pieces.value) : parseInt(pieces.value, 10),
                                                                     is_deposit: dep.checked });
       }
       return;
@@ -1436,7 +1452,11 @@
     main.appendChild(el("p", "Preis je kg = Netto vor Skonto ÷ Menge (Hilfs- und Betriebsstoffe je Verpackungseinheit). "
       + "Übernommen wird an der Bezugsquelle; ist sie aktiv, gilt der Preis für den Rohstoff. Haken abwählen, was nicht übernommen werden soll.", "hint"));
     const pick = new Set();
+    const goTop = el("div");
+    main.appendChild(goTop);
     const t = el("table", null, "simple");
+    const tSame = el("table", null, "simple");          // unveränderte Preise eingeklappt (lange Liste)
+    const fmt = (c, per) => c === null || c === undefined ? "–" : euro(c) + per;
     prices.forEach((p) => {
       const tr = el("tr");
       const box = el("td");
@@ -1451,7 +1471,7 @@
       const info = el("td");
       info.appendChild(el("div", p.number + " " + p.name));
       const per = " / " + p.per;
-      info.appendChild(el("div", euro(p.old_cents) + per + "  →  " + (p.new_cents === null ? "–" : euro(p.new_cents) + per)
+      info.appendChild(el("div", fmt(p.old_cents, per) + "  →  " + fmt(p.new_cents, per)
         + " · Pos. " + p.line_nos.join(", ") + (p.unit_code ? " · " + fmtMilli(p.qty_milli, p.unit_code) : ""), "sub"));
       const notes = [];
       if (p.status !== "change") notes.push(PRICE_WHY[p.status] || p.status);
@@ -1468,19 +1488,35 @@
         catch (e) { fail(e); }
       }));
       tr.appendChild(c);
-      t.appendChild(tr);
+      (p.status === "same" ? tSame : t).appendChild(tr);
     });
-    main.appendChild(t);
-    const go = btn("", async () => {
+    if (t.childNodes.length) main.appendChild(t);
+    const same = tSame.childNodes.length;
+    if (same) {
+      tSame.classList.add("hidden");
+      const toggle = btn(same + " unveränderte Preise anzeigen", () => {
+        const hide = !tSame.classList.toggle("hidden");
+        toggle.textContent = same + " unveränderte Preise " + (hide ? "ausblenden" : "anzeigen");
+      });
+      main.appendChild(toggle);
+      main.appendChild(tSame);
+    }
+    const apply = async () => {
       try {
         const r = await RB.api("admin/receiving/invoices/" + id + "/apply-prices", { method: "POST", body: { raw_material_ids: Array.from(pick) } });
         msg(r.applied.length ? r.applied.length + " Preis(e) übernommen." : "Rechnung durchgesehen, keine Preise geändert.", "blue");
         again();
       } catch (e) { fail(e); }
-    }, "primary");
-    function count() { go.textContent = pick.size ? "Preise übernehmen (" + pick.size + ")" : "Ohne Preisänderung als durchgesehen markieren"; }
+    };
+    const go = btn("", apply, "primary");
+    const go2 = btn("", apply, "primary");
+    function count() {
+      const text = pick.size ? "Preise übernehmen (" + pick.size + ")" : "Ohne Preisänderung als durchgesehen markieren";
+      go.textContent = text; go2.textContent = text;
+    }
     count();
-    main.appendChild(go);
+    goTop.appendChild(go);
+    main.appendChild(go2);
   }
 
   async function showAssignment(id, back) {

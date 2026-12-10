@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.10.82 – Fix: Handelsware, die in kg abgerechnet wird
+- Befund Michael 10.12.2026 (Schoko-Weihnachtsmann ca. 11 g, Rechnung 15 kg): Preis je Stück 1,05 € und Bestand 15 Stück statt ca. 0,13 € und 1 364 Stück.
+- Ursache 1: Bei Einheit KG fragte die Seite „Wie viele Stück hat 1 Kilogramm?“; eingetragen wurde das Stückgewicht (11). Jetzt fragt sie „Wie schwer ist 1 Stück?“ in Gramm und rechnet Stück je kg selbst (1000 ÷ 11 = 90,909). Stück je Einheit darf Nachkommastellen haben.
+- Ursache 2: Nachbuchen/Buchen rechnete bei Einheit KG immer 1 kg = 1 Stück, auch für Handelsware. Jetzt zählt Handelsware auch bei KG über „Stück je kg“ der Bezugsquelle; fehlt es, wird gefragt.
+- „Stück je Einheit“ an der Bezugsquelle gilt nur für die Einheit, für die es eingetragen wurde.
+- Preise der Rechnung (aus 0.10.79): unveränderte Preise eingeklappt, Taste „Preise übernehmen“ zusätzlich oben (lange Liste); ohne alten Preis nur „–“.
+- Keine Migration. Schon gebuchte Werte werden nicht automatisch geändert.
 ## 0.10.81 – Kennzeichnungspässe importieren (Modul 04, Teil C2-I)
 - Auftrag Michael 10.12.2026, 10:08 („umsetzen und nach grünem Lauf in main und in HA“). Nach dem freigegebenen Konzept docs/kennzeichnungspass-import.md (M04-1 bis M04-29, K04-1 bis K04-18). Keine Migration: die Tabellen stehen seit 0009.
 - Import/Export → „Kennzeichnungspässe (PDF)“: bis 50 PDFs, Probelauf über Add-on 3 (Leser). Bericht je Pass: bekannte Pässe über die datenlink-ID mit alt → neu, neues oder wegfallendes Allergen rot markiert, „unverändert“ und „älterer Pass“ nicht vorgehakt, mehrere PDFs desselben Produkts → nur der jüngste. Neue Pässe einem Rohstoff ohne Pass zuordnen (Namensvorschläge) oder neu anlegen (Toleranz 0 %, Typ Standard). Nicht lesbare PDFs werden gemeldet, nie übernommen.
