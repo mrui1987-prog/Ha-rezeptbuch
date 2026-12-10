@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.10.80 – Fix: Fußleiste der Inventur läuft beim Scrollen mit
+- Meldung Michael 10.12.2026, 09:57: Bei der Inventur läuft die Leiste unten nicht mit. Ursache: `ui/common.css` setzt `transform` auf `body`; dadurch hing die Leiste (`position: fixed`) am Seitenkörper und nicht am Bild und scrollte mit der Liste weg.
+- Fußleiste („Ort · noch zu zählen hier: n“) auf `/inventur` und im Zählmodus des Scanners (`/scannen`) jetzt `position: sticky; bottom: 0`: bleibt bei jeder Scrollposition am unteren Bildrand. Nur Optik, keine Logik.
+
 ## 0.10.79 – Preise aus der Rechnung übernehmen (Wareneingang W2b)
 - Meldung Michael 10.12.2026: Rechnungsimport bucht, übernimmt aber keinen Preis. W2b vorgezogen (Michael 10.12.2026, 09:47). Migration 0022 (`receiving_document.prices_applied_at`).
 - Ansicht „Zuordnung“ einer Rechnung hat den neuen Abschnitt „Preise“: je Rohstoff alt → neu, Preis je kg = Netto vor Skonto ÷ Menge (Hilfs- und Betriebsstoffe je VE), mehrere Positionen gemittelt; geänderte Preise vorgehakt, abwählbar. „Preise übernehmen“ schreibt an die Bezugsquelle des Händlers; ist sie aktiv, gilt der Preis für den Rohstoff („Preis geändert am“ automatisch).

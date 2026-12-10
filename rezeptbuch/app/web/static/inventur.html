@@ -8,7 +8,7 @@
 <style>
   /* Seite „Inventur zählen“ (docs/inventur.md 5, K03-71): ohne PIN, blind (ohne Buchbestand und Preise),
      Liste je Lagerort mit großem Ziffernblock; Touch-Grundsätze wie im Wareneingang (docs/wareneingang.md 8). */
-  body { padding: 2vh 3vw 14vh; display: flex; flex-direction: column; gap: 1.4vh; min-height: 100vh; }
+  body { padding: 2vh 3vw 0; display: flex; flex-direction: column; gap: 1.4vh; min-height: 100vh; height: auto; }
   header { display: flex; align-items: center; gap: 2vw; }
   header h1 { margin: 0; font-size: 3.2vh; flex: 1; }
   header a { color: var(--accent); font-size: 2.2vh; }
@@ -30,7 +30,8 @@
   .crow .what small { display: block; color: var(--muted); font-size: 2vh; margin-top: .3vh; }
   .crow .got { font-size: 2.6vh; font-weight: 700; text-align: right; min-width: 10rem; }
   .crow .got small { display: block; font-weight: 400; color: var(--muted); font-size: 1.9vh; }
-  #foot { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 2px solid var(--line);
+  /* sticky statt fixed: common.css setzt transform auf body, dann hängt fixed am Seitenkörper und scrollt mit (0.10.80) */
+  #foot { position: sticky; bottom: 0; margin: auto -3vw 0; background: var(--panel); border-top: 2px solid var(--line);
           padding: 1.4vh 3vw; font-size: 2.6vh; font-weight: 700; display: flex; gap: 2vw; align-items: center; z-index: 5; }
   #foot span { flex: 1; }
   #foot button { min-height: 7vh; font-size: 2.4vh; }
