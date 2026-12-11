@@ -460,7 +460,7 @@ async function loadRuns() {
 // ---- setup wizard ---------------------------------------------------------------
 const LIMIT_KEYS = ["max_volume_l", "buffer_pct", "buffer_min_s", "stage1_share", "pause_min_s",
   "pause_timeout_s", "two_stage_min_l", "cup_hint_l", "fixed_tol_c", "avg_runs", "outlier_pct",
-  "lock_after", "poll_s", "close_retries", "close_retry_s", "warm_first_pct", "warm_trim_min_l", "flow_warn_pct", "min_part_l", "small_part_mode"];
+  "lock_after", "poll_s", "close_retries", "close_retry_s", "warm_first_pct", "warm_trim_min_l", "trim_min_l", "flow_warn_pct", "min_part_l", "small_part_mode"];
 
 function filteredEntities() {
   return ENTITIES.filter((e) => (!FILTER.area || e.area === FILTER.area) && (!FILTER.device || e.device_id === FILTER.device));

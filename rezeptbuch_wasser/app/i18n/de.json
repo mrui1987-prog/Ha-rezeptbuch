@@ -137,6 +137,7 @@
  "lim_stage1_share": "Anteil Stufe 1 (0,5–0,95)",
  "lim_two_stage_min_l": "Zweistufig ab (l)",
  "lim_warm_first_pct": "Warm zuerst bis (%) – 100 = aus, darunter wird Warm nachgeführt",
+ "lim_trim_min_l": "Nachschieben ab Fehlmenge (l) – 0 = aus",
  "lim_warm_trim_min_l": "Warm nachführen ab Fehlmenge (l)",
  "litres": "l",
  "locked": "Gesperrt: mehrere Läufe hintereinander ohne Messwert. Aktor und Zähler prüfen, dann entsperren.",
