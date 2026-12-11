@@ -137,6 +137,7 @@
  "lim_stage1_share": "Share of stage 1 (0.5–0.95)",
  "lim_two_stage_min_l": "Two stages from (l)",
  "lim_warm_first_pct": "Warm first up to (%) – 100 = off, below that warm is topped up",
+ "lim_trim_min_l": "Top up from a shortfall of (l) – 0 = off",
  "lim_warm_trim_min_l": "Top up warm from a shortfall of (l)",
  "litres": "l",
  "locked": "Locked: several runs in a row without a reading. Check actuator and counter, then unlock.",

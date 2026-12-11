@@ -35,6 +35,7 @@ DEFAULT_LIMITS = {
     "close_retry_s": 2.0,     # spacing of the attempts
     "warm_first_pct": 100.0,  # 0.1.3: warm part runs to this % first, 100 = off (no re-run)
     "warm_trim_min_l": 0.2,   # 0.1.3: re-run warm when at least this much is missing
+    "trim_min_l": 0.05,       # 0.1.9: top up once when this much is missing after a part, 0 = off
     "flow_warn_pct": 0.0,     # 0.1.3: warn when the measured flow differs by more %, 0 = off
     "min_part_l": 0.3,        # 0.1.6: smallest share per strand the valve doses
     "small_part_mode": 0,     # 0.1.6: smaller share: 0 = leave out, 1 = add by hand, 2 = run anyway
@@ -89,6 +90,7 @@ LIMIT_RANGES = {
     "close_retry_s": (0.5, 10.0),
     "warm_first_pct": (50.0, 100.0),
     "warm_trim_min_l": (0.05, 5.0),
+    "trim_min_l": (0.0, 2.0),
     "flow_warn_pct": (0.0, 100.0),
     "min_part_l": (0.0, 5.0),
     "small_part_mode": (0, 2),

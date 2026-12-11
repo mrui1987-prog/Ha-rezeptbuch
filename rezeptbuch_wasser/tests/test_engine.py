@@ -422,7 +422,8 @@ def test_status_progress_estimates_open_step_and_measures_after(make_rig):
     assert warm["done"] == 0 and 0 < warm["est"] < warm["target"]
     assert "t0_mono" not in seen[0]
     waiting = seen[1]["progress"]["strands"]["warm"]
-    assert seen[1]["state"] == "need_ack" and waiting["done"] == 0 and waiting["est"] > 0
+    # 0.1.9: the switch request comes after the measuring pause, so warm is measured by then
+    assert seen[1]["state"] == "need_ack" and waiting["done"] > 0
     later = seen[2]["progress"]["strands"]
     assert seen[2]["strand"] == "cold" and later["warm"]["done"] > 0
     # cold target = rest after the measured warm
@@ -495,3 +496,44 @@ def test_probe_stop_aborts_without_question(rig):
     run = rig.run(rig.engine.start_probe("cold", 30))
     assert run["status"] == "stopped"
     assert rig.engine.decide("continue") is False
+
+
+# ---- 0.1.9: top-up after a part that fell short -------------------------------------
+
+def _short_rig(make_rig, real_flow, **limits):
+    rig = make_rig("fixed", limits=limits)
+    rig.store.save_strand("fixed", {"flow_lpm": 20.0})
+    rig.ha.flow_lpm = real_flow            # real flow lower than calibrated: part falls short
+    return rig
+
+
+def test_topup_after_short_part(make_rig):
+    rig = _short_rig(make_rig, 18.0)
+    run = rig.run(rig.engine.start_dose(3, None))
+    assert run["status"] == "done"
+    assert [s["strand"] for s in run["steps"]] == ["fixed", "fixed"]
+    assert run["result"]["delivered"] == pytest.approx(3.0, abs=0.15)
+
+
+def test_topup_off_leaves_shortfall(make_rig):
+    rig = _short_rig(make_rig, 18.0, trim_min_l=0.0)
+    run = rig.run(rig.engine.start_dose(3, None))
+    assert len(run["steps"]) == 1
+    assert run["result"]["deviation_l"] < -0.15
+
+
+def test_no_topup_when_shortfall_small(make_rig):
+    rig = _short_rig(make_rig, 19.9, trim_min_l=0.5)
+    run = rig.run(rig.engine.start_dose(3, None))
+    assert len(run["steps"]) == 1
+
+
+def test_topup_before_switch_to_cold(make_rig):
+    rig = make_rig(limits={})
+    rig.store.save_strand("warm", {"flow_lpm": 20.0, "preflow_l": 0.5})
+    rig.ha.flow_lpm = 18.0
+    _ack_when_waiting(rig, after_s=90)
+    run = rig.run(rig.engine.start_dose(20, 20))
+    assert run["status"] == "done"
+    kinds = [s["strand"] for s in run["steps"]]
+    assert kinds[:2] == ["warm", "warm"] and "cold" in kinds

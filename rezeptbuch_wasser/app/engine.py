@@ -698,15 +698,48 @@ class Engine:
 
     # ---- runs ---------------------------------------------------------------
     def _part(self, run_id: int, idx: int, strand: str, litres: float, two_stage: bool,
-              cfg: dict, wait_ack: bool = False, steps: list | None = None) -> tuple[float, bool, int]:
-        """Deliver ``litres`` on a strand. Returns (delivered, all measured, next idx)."""
+              cfg: dict, wait_ack: bool = False, steps: list | None = None,
+              allow_trim: bool = True) -> tuple[float, bool, int]:
+        """Deliver ``litres`` on a strand. Returns (delivered, all measured, next idx).
+
+        0.1.9: when the measured amount falls short by at least ``trim_min_l`` the part is
+        topped up once with a short opening (flow of the last step, or the calibrated one
+        after short/resumed steps). The switch acknowledgement follows the top-up."""
+        limits = cfg["limits"]
+        trim_min = limits.get("trim_min_l", 0.0)
+        if not allow_trim or trim_min <= 0:
+            return self._part_core(run_id, idx, strand, litres, two_stage, cfg, wait_ack, steps)
+        steps = steps if steps is not None else []
+        n0 = len(steps)
+        got, ok, idx = self._part_core(run_id, idx, strand, litres, two_stage, cfg, False, steps,
+                                       hold=wait_ack)
+        missing = litres - got
+        if ok and missing >= max(trim_min, MIN_REST_L):
+            cal = self.store.strands()[strand]
+            last = steps[-1]
+            clean = len(steps) - n0 == 1 and not last.get("flag")
+            flow = (last["flow_lpm"] if (clean and last["flow_lpm"]) else None) or cal["flow_lpm"]
+            t = cal["dead_s"] + (missing + cal["offset_l"]) / flow * 60.0
+            t = min(t, seconds_for(cal, limits["max_volume_l"]))
+            got2, ok2, idx = self._go(run_id, idx, strand, missing, t, cfg, steps,
+                                      pause_min=limits["pause_min_s"] if wait_ack else 0.0,
+                                      wait_ack=wait_ack)
+            return got + got2, ok and ok2, idx
+        if wait_ack:
+            self._await_ack(run_id, idx - 1, strand, steps[-1]["cmd_s"],
+                            {**limits, "pause_min_s": 0.0})   # first opening paused long enough
+        return got, ok, idx
+
+    def _part_core(self, run_id: int, idx: int, strand: str, litres: float, two_stage: bool,
+                   cfg: dict, wait_ack: bool = False, steps: list | None = None,
+                   hold: bool = False) -> tuple[float, bool, int]:
         limits = cfg["limits"]
         cal = self.store.strands()[strand]
         total_s = seconds_for(cal, litres)
         steps = steps if steps is not None else []
         if not two_stage:
             return self._go(run_id, idx, strand, litres, total_s, cfg, steps,
-                            pause_min=limits["pause_min_s"] if wait_ack else 0.0, wait_ack=wait_ack)
+                            pause_min=limits["pause_min_s"] if (wait_ack or hold) else 0.0, wait_ack=wait_ack)
         t1 = total_s * limits["stage1_share"]
         n0 = len(steps)
         got1, ok1, idx = self._go(run_id, idx, strand, litres_for(cal, t1), t1, cfg, steps,
@@ -764,7 +797,7 @@ class Engine:
                     lim = cfg["limits"]
                     got, ok, idx = self._part(run_id, idx, "warm",
                                               warm["litres"] * lim["warm_first_pct"] / 100.0,
-                                              False, cfg, steps=steps)
+                                              False, cfg, steps=steps, allow_trim=False)
                     measured &= ok
                     missing = warm["litres"] - got
                     if ok and missing >= lim["warm_trim_min_l"]:
