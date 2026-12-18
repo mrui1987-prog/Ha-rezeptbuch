@@ -165,26 +165,58 @@
       return (o.temp_c !== null && o.temp_c !== undefined ? "Wassertemperatur " + dec(o.temp_c) + " °C. " : "") + (o.message || "");
     }
 
-    async function askTemp(b) {
-      const t = b.water && b.water.temp;
-      if (!t || !t.ask || asked[b.id]) return;
-      asked[b.id] = true;
-      const v = await RB.numpad({ title: "Teigendtemperatur?", unit: "°C", decimal: true, max: 4,
-        text: "Mit dem Einstichthermometer messen (Soll " + dec(t.target_c) + " °C).", cancelLabel: "Überspringen" });
-      const body = v === null || v === "" ? { station: st, skip: true } : { station: st, temp_c: v };
+    // M10-26: Teigtemperatur nach dem Kneten in der Chargenübersicht eintragen oder ändern (heute und gestern)
+    async function tempList(box) {
+      let rows;
+      try { rows = (await RB.api("dough-temperatures?station=" + st)).rows; }
+      catch (err) { box.textContent = err.message; return; }
+      box.textContent = "";
+      if (!rows.length) { box.appendChild(el("div", "Keine Teige mit Wasserrechnung von heute oder gestern.", "item-sub")); return; }
+      const t = el("table", null, "list");
+      const hr = el("tr");
+      ["Charge", "Rezept", "Teig", "Teigtemperatur", ""].forEach((h) => hr.appendChild(el("th", h)));
+      t.appendChild(el("thead")).appendChild(hr);
+      const body = el("tbody");
+      rows.forEach((r) => {
+        const tr = el("tr");
+        const missing = r.end_temp_c === null || r.end_temp_c === undefined;
+        tr.appendChild(el("td", r.batch_no));
+        tr.appendChild(el("td", r.recipe_name));
+        tr.appendChild(el("td", String(r.dough_index)));
+        tr.appendChild(el("td", missing ? "Temperatur fehlt" : dec(r.end_temp_c) + " °C", missing ? "warn-note" : ""));
+        const cell = el("td", null, "b-acts");
+        const bt = el("button", missing ? "Eintragen" : "Ändern", missing ? "go" : "keep");
+        bt.type = "button";
+        bt.addEventListener("click", () => enterTemp(r, box));
+        cell.appendChild(bt);
+        tr.appendChild(cell);
+        body.appendChild(tr);
+      });
+      t.appendChild(body);
+      box.appendChild(t);
+    }
+
+    async function enterTemp(r, box) {
+      const v = await RB.numpad({ title: "Teigtemperatur nach dem Kneten", unit: "°C", decimal: true, max: 4,
+        text: r.recipe_name + " · " + r.batch_no + " – direkt nach dem Kneten gemessen (Soll " + dec(r.target_c) + " °C).",
+        cancelLabel: "Abbrechen" });
+      if (v === null || v === "") return;
       try {
-        const r = await RB.api("batches/" + b.id + "/dough-temp", { method: "POST", body: body });
-        if (!body.skip && r.learned_k !== null && r.learned_k !== undefined) {
-          if (r.learned_rate !== null && r.learned_rate !== undefined) {
-            const own = r.rate_count >= r.rate_start_doughs;
-            opts.info("Teig " + dec(r.end_temp_c) + " °C – Knet-Erwärmung " + dec(r.learned_k) + " K = " + dec(r.learned_rate, 2) +
-              " K je Knetminute. " + (own ? "Eigener Wert jetzt " + dec(r.learned_mean_rate, 2) + " K/min."
-                : "Gemessen " + r.rate_count + " von " + r.rate_start_doughs + " Teigen, bis dahin gilt der Startwert."));
+        const o = await RB.api("batches/" + r.batch_id + "/dough-temp", { method: "POST", body: { station: st, temp_c: v } });
+        if (o.learned_k !== null && o.learned_k !== undefined) {
+          if (o.learned_rate !== null && o.learned_rate !== undefined) {
+            const own = o.rate_count >= o.rate_start_doughs;
+            opts.info("Teig " + dec(o.end_temp_c) + " °C – Knet-Erwärmung " + dec(o.learned_k) + " K = " + dec(o.learned_rate, 2) +
+              " K je Knetminute. " + (own ? "Eigener Wert jetzt " + dec(o.learned_mean_rate, 2) + " K/min."
+                : "Gemessen " + o.rate_count + " von " + o.rate_start_doughs + " Teigen, bis dahin gilt der Startwert."));
           } else {
-            opts.info("Teig " + dec(r.end_temp_c) + " °C – Knet-Erwärmung " + dec(r.learned_k) + " K (Mittel " + dec(r.learned_mean_k) + " K).");
+            opts.info("Teig " + dec(o.end_temp_c) + " °C – Knet-Erwärmung " + dec(o.learned_k) + " K (Mittel " + dec(o.learned_mean_k) + " K).");
           }
+        } else {
+          opts.info("Teigtemperatur " + dec(o.end_temp_c) + " °C eingetragen.");
         }
       } catch (err) { opts.info(err.message); }
+      tempList(box);
     }
 
     function warning(b) {
@@ -201,7 +233,7 @@
       return true;
     }
 
-    return { paint: paint, view: view, handHint: handHint, askTemp: askTemp, warning: warning, live: live,
+    return { paint: paint, view: view, handHint: handHint, tempList: tempList, warning: warning, live: live,
              openStation: openStation, active: () => active };
   }
 

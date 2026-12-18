@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.10.84 – Teigtemperatur in der Chargenübersicht (M10-26)
+- Auftrag Michael 18.12.2026, 21:46 / 21:57 (ändert die Entscheidung vom 01.12.). Keine Migration.
+- Die Abfrage „Teigendtemperatur?“ nach der letzten Zutat **entfällt**.
+- Station → Chargen: neuer Abschnitt „Teigtemperatur nach dem Kneten (heute und gestern)“ mit allen fertig gewogenen Teigen mit Wasserrechnung. Fehlt der Wert, steht „Temperatur fehlt“ und der Knopf „Eintragen“; sonst der Wert mit „Ändern“. Teige ohne Wasserrechnung erscheinen nicht.
+- Ein Wert lässt sich jederzeit **korrigieren**; das Programm lernt Knet-Erwärmung und Rate aus den gespeicherten Werten, also mit dem neuen Wert neu. „Überspringen“ gibt es nicht mehr (ohne Eintrag lernt das Programm einfach nichts).
+- Ältere Teige weiter im Admin unter Ablauf → Teigendtemperaturen.
+- Schnittstelle: `GET /api/v1/dough-temperatures?station=` (heute und gestern); `POST /api/v1/batches/{id}/dough-temp` ist nicht mehr „nur einmal“; in `temp` heißt das Feld jetzt `missing` statt `ask`.
+
 ## 0.10.83 – Vorwahl ohne „Häufig“, Rezeptschritt beim Abwiegen
 - Auftrag Michael 18.12.2026, 09:26 (M10-24 vom 14.12., 10:30; M10-25 vom 18.12., 09:22/09:24). Keine Migration.
 - **Vorwahl (M10-24):** Reiter „Häufig“ entfällt, die Vorwahl startet auf „Alle“. Überall dieselbe Reihenfolge: Favoriten der Station → Rezepte nach Starts an dieser Station in den letzten 180 Tagen → Rezepte ohne Start nach Nummer. Nichts wird ausgeblendet; die Suche filtert innerhalb dieser Reihenfolge. Anlass: Rezept 45 „Kornbrot neu“ fehlte, weil „Häufig“ wie ein Filter wirkte.

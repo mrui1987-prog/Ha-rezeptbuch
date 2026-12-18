@@ -1091,7 +1091,6 @@
 
   function viewDone(main) {
     const b = S.mine;
-    water.askTemp(b);                // W-B: „Teigendtemperatur?“ nach der letzten Zutat (überspringbar)
     main.appendChild(el("div", "Wiegevorgang abgeschlossen", "big-msg"));
     const text = [(b.recipe ? b.recipe.name : "") + " · Teig " + b.dough_index + " von " + b.dough_count + " · Charge " + b.batch_no,
       b.note ? "Hinweis: " + b.note.text : "", knead(b)].filter(Boolean).join("\n\n");
@@ -1179,8 +1178,16 @@
     return upd;
   }
 
+  // M10-26: Teigtemperatur nach dem Kneten, jederzeit nachtragbar (heute und gestern)
+  function tempBlock(main) {
+    main.appendChild(el("h2", "Teigtemperatur nach dem Kneten (heute und gestern)", "view"));
+    const box = el("div", "lädt …");
+    main.appendChild(box);
+    water.tempList(box);
+  }
+
   function viewBatches(main) {
-    main.appendChild(el("h2", "Chargen von heute an Waage " + ST + " (nur lesen)", "view"));
+    main.appendChild(el("h2", "Chargen von heute an Waage " + ST, "view"));
     const rows = [];
     S.orders.forEach((o) => o.doughs.forEach((d) => {
       // nach dem tatsächlichen Wiegetag aus der Chargennummer (B-0.10.40-3, Michael 29.11.2026, 08:31)
@@ -1188,7 +1195,7 @@
         rows.push({ o: o, d: d });
       }
     }));
-    if (!rows.length) { main.appendChild(el("div", "Heute noch keine Chargen an dieser Waage.", "item-sub")); return null; }
+    if (!rows.length) { main.appendChild(el("div", "Heute noch keine Chargen an dieser Waage.", "item-sub")); tempBlock(main); return null; }
     const t = el("table", null, "list");
     const hr = el("tr");
     [["Charge"], ["Rezept"], ["Teig"], ["Menge", "r"], ["Stand"], [""]].forEach((h) => hr.appendChild(el("th", h[0], h[1] || "")));
@@ -1232,6 +1239,7 @@
     });
     t.appendChild(body);
     main.appendChild(t);
+    tempBlock(main);
     // Aufträge ohne Planer: Knopf „Artikel“ grau
     Object.keys(artButtons).forEach((id) => {
       RB.api("orders/" + id + "/articles").then((a) => {

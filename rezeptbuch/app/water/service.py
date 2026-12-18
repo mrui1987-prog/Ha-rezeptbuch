@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from datetime import date, timedelta
 
 from ..calculation.engine import tolerance_g
 from ..db import transaction
@@ -318,7 +319,7 @@ def open_orders(conn) -> list[sqlite3.Row]:
 
 
 def batch_view(conn, batch_id: int, live: dict | None = None) -> dict | None:
-    """Für die Station: Wasserauftrag, Rechnung und ob die Teigendtemperatur gefragt wird."""
+    """Für die Station: Wasserauftrag, Rechnung und ob die Teigtemperatur noch fehlt (``temp.missing``)."""
     w = order_row(conn, batch_id)
     t = conn.execute("SELECT * FROM dough_temperature WHERE batch_id = ?", (batch_id,)).fetchone()
     choice = choice_state(conn, batch_id)
@@ -348,7 +349,7 @@ def batch_view(conn, batch_id: int, live: dict | None = None) -> dict | None:
                        "learned_k": t["learned_k"], "skipped": bool(t["skipped"]),
                        "knead_min": t["knead_min"], "knead_rate": t["knead_rate"], "learned_rate": t["learned_rate"],
                        "knead_source": json.loads(t["calc_json"]).get("knead_source"),
-                       "ask": status == "done" and t["end_temp_c"] is None and not t["skipped"]}
+                       "missing": status == "done" and t["end_temp_c"] is None}
     return out
 
 
@@ -565,6 +566,8 @@ def discard(conn, batch_id: int, client, *, now: str | None = None) -> None:
 # ---------------------------------------------------------------------------
 
 def record_end_temp(conn, batch_id: int, payload, *, now: str | None = None) -> dict:
+    """Teigtemperatur nach dem Kneten eintragen oder korrigieren (M10-26: jederzeit nach dem Abwiegen, auch später).
+    Ein zweiter Wert ersetzt den ersten; gelernt wird aus den gespeicherten Werten, also automatisch neu."""
     now = _now(now)
     if not isinstance(payload, dict):
         raise ValidationError("Ungültige Anfrage.", code="invalid_request")
@@ -573,32 +576,43 @@ def record_end_temp(conn, batch_id: int, payload, *, now: str | None = None) -> 
     if t is None or b is None:
         raise NotFoundError("Für diesen Teig gibt es keine Temperaturrechnung.", code="not_found")
     if b["status"] != "done":
-        raise ConflictError("Die Teigendtemperatur gibt es erst nach der letzten Zutat.", code="batch_not_done")
-    if t["end_temp_c"] is not None or t["skipped"]:
-        raise ConflictError("Die Teigendtemperatur ist schon erfasst.", code="already_recorded")
-    if payload.get("skip") is True:
-        with transaction(conn):
-            conn.execute("UPDATE dough_temperature SET skipped = 1, measured_at = ? WHERE batch_id = ?", (now, batch_id))
-        return batch_view(conn, batch_id)["temp"]
+        raise ConflictError("Die Teigtemperatur gibt es erst nach der letzten Zutat.", code="batch_not_done")
     raw = payload.get("temp_c")
     try:
         end = float(str(raw).replace(",", "."))
     except (TypeError, ValueError):
-        raise ValidationError("Bitte die Teigendtemperatur in °C eingeben.", field="temp_c") from None
+        raise ValidationError("Bitte die Teigtemperatur in °C eingeben.", field="temp_c") from None
     if not -10 <= end <= 60:
-        raise ValidationError("Teigendtemperatur bitte zwischen −10 und 60 °C.", field="temp_c")
+        raise ValidationError("Teigtemperatur bitte zwischen −10 und 60 °C.", field="temp_c")
     mix = actual_mix(conn, batch_id, t)
     learned = None if mix is None else round(end - mix, 2)
     rate = round(learned / t["knead_min"], 4) if learned is not None and t["knead_min"] else None
     with transaction(conn):
         conn.execute("UPDATE dough_temperature SET end_temp_c = ?, mix_temp_c = ?, learned_k = ?, learned_rate = ?, "
-                     "measured_at = ? WHERE batch_id = ?",
+                     "skipped = 0, measured_at = ? WHERE batch_id = ?",
                      (round(end, 1), None if mix is None else round(mix, 2), learned, rate, now, batch_id))
     out = batch_view(conn, batch_id)["temp"]
     out["learned_mean_k"], out["learned_count"] = learned_knead(conn, t["recipe_id"])
     out["learned_mean_rate"], out["rate_count"] = learned_rate(conn, t["recipe_id"])
     out["rate_start_doughs"] = START_DOUGHS
     return out
+
+
+def recent(conn, station: int | None = None, days: int = 2, today: date | None = None) -> list[dict]:
+    """Fertig gewogene Teige mit Wasserrechnung von heute und gestern (nach Chargennummer) für die Chargenübersicht
+    der Station: ``end_temp_c`` ``None`` = Temperatur fehlt (M10-26)."""
+    day = today or date.today()
+    prefixes = tuple((day - timedelta(days=d)).strftime("%Y%m%d") + "-" for d in range(max(1, days)))
+    rows = conn.execute(
+        "SELECT t.batch_id, t.target_c, t.end_temp_c, b.batch_no, b.dough_index, b.owner_station_id, "
+        "       COALESCE(v.name, '') AS recipe_name "
+        "FROM dough_temperature t JOIN batch b ON b.id = t.batch_id "
+        "LEFT JOIN recipe_version v ON v.id = b.recipe_version_id "
+        "WHERE b.status = 'done' ORDER BY b.id DESC LIMIT 300").fetchall()
+    return [{"batch_id": r["batch_id"], "batch_no": r["batch_no"], "dough_index": r["dough_index"],
+             "recipe_name": r["recipe_name"], "target_c": r["target_c"], "end_temp_c": r["end_temp_c"]}
+            for r in rows
+            if str(r["batch_no"]).startswith(prefixes) and (station is None or r["owner_station_id"] in (None, station))]
 
 
 def actual_mix(conn, batch_id: int, t) -> float | None:

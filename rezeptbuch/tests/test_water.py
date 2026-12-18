@@ -6,6 +6,7 @@ Teigabbruch, Teigendtemperatur und ΔT_K lernen.
 """
 
 import json
+from datetime import date, timedelta
 
 import pytest
 
@@ -270,32 +271,61 @@ def test_water_finished_becomes_actual_and_learns_knead(conn, recipes, runner, h
     assert w["actual_g"] == 598 and w["ack_text"] == "Wasser-Add-on" and b["status"] == "done"
     assert any(e.get("event") == "water_done" for e in events)
     view = service.batch_view(conn, data["id"])
-    assert view["order"]["state"] == "done" and view["temp"]["ask"] is True
+    assert view["order"]["state"] == "done" and view["temp"]["missing"] is True
     # Teigendtemperatur 27,0 °C → ΔT_K = 27,0 − Mischtemperatur aus den Ist-Werten
     out = service.record_end_temp(conn, data["id"], {"temp_c": "27,0"})
     mix = (1.7 * 15 + 0.02 * 0.9 * 20 + 0.598 * 4.19 * 23.4) / (1.7 + 0.02 * 0.9 + 0.598 * 4.19)
     assert out["end_temp_c"] == 27.0 and out["learned_k"] == round(27.0 - mix, 2)
     assert out["learned_mean_k"] == out["learned_k"] and out["learned_count"] == 1
-    with pytest.raises(ConflictError):
-        service.record_end_temp(conn, data["id"], {"temp_c": 27})
+    assert service.batch_view(conn, data["id"])["temp"]["missing"] is False
     assert service.knead_for(conn, recipes["brot"], 6, 6)[0] == out["learned_k"]
     rows = service.table(conn)
     assert rows[0]["batch_no"] == data["batch_no"] and rows[0]["end_temp_c"] == 27.0
 
 
-def test_end_temperature_can_be_skipped(conn, recipes, runner, hub, water, rm):
+def test_end_temperature_later_and_correctable_0_10_84(conn, recipes, runner, hub, water, rm):
+    """M10-26: Teigtemperatur jederzeit nach dem Abwiegen eintragen, falschen Wert korrigieren (lernt neu)."""
     ws.save(conn, {"water_raw_material_id": rm["wasser"]})
     set_soll(conn, recipes["brot"])
     water.down = True
     data, setup = start(conn, recipes["brot"], runner, hub, water)
     assert setup["state"] == "hand"
     with pytest.raises(ConflictError):
-        service.record_end_temp(conn, data["id"], {"skip": True})            # erst nach der letzten Zutat
+        service.record_end_temp(conn, data["id"], {"temp_c": 27})            # erst nach der letzten Zutat
     for grams in (1000, 600, 20):
         b = weigh(conn, data["id"], runner, hub, grams)
     assert b["status"] == "done"
-    assert service.record_end_temp(conn, data["id"], {"skip": True})["skipped"] is True
+    assert service.batch_view(conn, data["id"])["temp"]["missing"] is True
     assert service.learned_knead(conn, recipes["brot"]) == (None, 0)
+    with pytest.raises(ValidationError):
+        service.record_end_temp(conn, data["id"], {"skip": True})            # Überspringen gibt es nicht mehr
+    first = service.record_end_temp(conn, data["id"], {"temp_c": "27,0"})
+    assert first["end_temp_c"] == 27.0 and service.batch_view(conn, data["id"])["temp"]["missing"] is False
+    second = service.record_end_temp(conn, data["id"], {"temp_c": "29,5"})   # Korrektur
+    assert second["end_temp_c"] == 29.5
+    if first["learned_k"] is not None:
+        assert second["learned_k"] != first["learned_k"]
+        assert service.learned_knead(conn, recipes["brot"])[1] == 1          # ein Teig, neu gelernt
+    with pytest.raises(ValidationError):
+        service.record_end_temp(conn, data["id"], {"temp_c": 99})
+
+
+def test_recent_dough_temperatures_today_and_yesterday_0_10_84(conn, recipes, runner, hub, water, rm):
+    ws.save(conn, {"water_raw_material_id": rm["wasser"]})
+    set_soll(conn, recipes["brot"])
+    water.down = True
+    data, _ = start(conn, recipes["brot"], runner, hub, water)
+    assert service.recent(conn) == []                                          # noch nicht fertig gewogen
+    for grams in (1000, 600, 20):
+        weigh(conn, data["id"], runner, hub, grams)
+    day = date(int(data["batch_no"][:4]), int(data["batch_no"][4:6]), int(data["batch_no"][6:8]))
+    rows = service.recent(conn, today=day)
+    assert [r["batch_id"] for r in rows] == [data["id"]] and rows[0]["end_temp_c"] is None
+    assert rows[0]["recipe_name"] and rows[0]["dough_index"] == 1
+    assert [r["batch_id"] for r in service.recent(conn, today=day + timedelta(days=1))] == [data["id"]]   # gestern
+    assert service.recent(conn, today=day + timedelta(days=2)) == []
+    service.record_end_temp(conn, data["id"], {"temp_c": 27})
+    assert service.recent(conn, today=day)[0]["end_temp_c"] == 27.0
 
 
 def test_too_cold_needed_inserts_ice_line_after_water(conn, recipes, runner, hub, water, rm):

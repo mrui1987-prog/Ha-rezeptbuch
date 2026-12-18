@@ -237,3 +237,13 @@ def test_preselect_sorting_and_step_hint_0_10_83():
     assert views.count("cur.step_name") >= 2
     for js in (pre, html, views):
         assert "alert(" not in js and "confirm(" not in js
+
+
+def test_dough_temp_in_batch_overview_0_10_84():
+    """M10-26: keine Abfrage nach der letzten Zutat mehr; Teigtemperatur in der Chargenübersicht eintragbar."""
+    st = (STATIC / "station.html").read_text(encoding="utf-8")
+    w = (STATIC / "ui" / "water.js").read_text(encoding="utf-8")
+    assert "askTemp" not in st and "askTemp" not in w
+    assert "water.tempList(" in st and "tempBlock(main)" in st
+    assert "Temperatur fehlt" in w and "dough-temperatures?station=" in w and "Teigtemperatur nach dem Kneten" in w
+    assert '"Überspringen"' not in w

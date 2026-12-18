@@ -77,6 +77,12 @@ def water_choice(batch_id: int, request: Request, payload: dict = Body(...), db:
     return service.batch_view(db, batch_id, link.live(batch_id)) or {"order": None, "temp": None, "choice": None}
 
 
+@router.get("/dough-temperatures")
+def recent_dough_temperatures(station: int | None = None, db: sqlite3.Connection = Depends(get_db)):
+    """Teige von heute und gestern mit Wasserrechnung – für die Chargenübersicht (M10-26)."""
+    return {"rows": service.recent(db, station)}
+
+
 @router.post("/batches/{batch_id}/dough-temp")
 def dough_temp(batch_id: int, request: Request, payload: dict = Body(...), db: sqlite3.Connection = Depends(get_db)):
     data = service.record_end_temp(db, batch_id, payload)

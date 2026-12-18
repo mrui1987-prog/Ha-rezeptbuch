@@ -59,6 +59,7 @@ def test_settings_start_button_cancel_and_temperature(client, auth, recipe, wate
 
     r = client.post(f"/api/v1/batches/{bid}/dough-temp", json={"station": 1, "temp_c": 27})
     assert r.status_code == 409                                           # abgebrochen: nichts zu lernen
+    assert client.get("/api/v1/dough-temperatures?station=1").json() == {"rows": []}   # abgebrochen: nicht fertig gewogen
     assert client.get("/api/v1/admin/dough-temperatures").status_code == 401
     rows = client.get("/api/v1/admin/dough-temperatures", headers=auth).json()["rows"]
     assert rows[0]["batch_no"] == batch["batch_no"] and rows[0]["end_temp_c"] is None
