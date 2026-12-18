@@ -26,6 +26,16 @@
     display: flex; flex-direction: column; justify-content: center; min-width: 0; overflow: hidden; }
   #n-title { font-size: 15vh; font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #n-sub { font-size: 3vh; color: var(--muted); }
+  /* Rezeptschritt klein über der Zutat (M10-25, 0.10.83) */
+  #n-step { font-size: 3.4vh; font-weight: 700; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #n-step.hidden { display: none; }
+  /* Kurzer Hinweis beim Beginn eines Rezeptschritts, verschwindet nach 3 s, Antippen schließt früher; blockiert das Wiegen nicht */
+  #step-flash { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40; max-width: 80vw;
+    background: #163e74; color: #fff; border-radius: 18px; padding: 4vh 4vw; text-align: center; box-shadow: 0 1vh 4vh rgba(0, 0, 0, .45); }
+  #step-flash.hidden { display: none; }
+  #step-flash .sf-lbl { font-size: 3.4vh; color: #c9d8ee; }
+  #step-flash .sf-name { font-size: 8vh; font-weight: 800; line-height: 1.1; overflow-wrap: anywhere; }
+  table.list.ov tr.ov-step td { background: #e8f0fb; color: #163e74; font-weight: 700; font-size: 2.4vh; padding: .6vh .8vw; }
   /* Oben rechts: Infotafel zu Rezept, Teig, Charge, nächstem Auftrag – kleine Schrift, das Bild-im-Bild darf sie überdecken */
   #head { grid-area: head; background: #f4f6f8; border-bottom: 2px solid var(--line); border-left: 2px solid var(--line);
     padding: 1vh 1vw; display: flex; flex-direction: column; justify-content: center; gap: .5vh; min-width: 0; overflow: hidden; }
@@ -297,6 +307,7 @@
   <div id="clock" class="num">--:--</div>
 </div>
 <div id="name">
+  <div id="n-step" class="hidden"></div>
   <div id="n-title">Bereit</div>
   <div id="n-sub"></div>
 </div>
@@ -314,6 +325,7 @@
 </nav>
 <main id="main"></main>
 <div id="notice" class="notice hidden" role="status"></div>
+<div id="step-flash" class="hidden" role="status"><div class="sf-lbl">Nächster Schritt</div><div class="sf-name" id="sf-name"></div></div>
 <footer id="bottom">
   <button type="button" id="b-start" class="go">Start</button>
   <button type="button" id="b-pause">Pause</button>
@@ -574,8 +586,27 @@
 
   // ------------------------------------------------------------ Darstellung
   let lastKey = null, updater = null;
+  // Rezeptschritt kurz ansagen (M10-25): nur wenn ein neuer Schritt beginnt; nach Pause/„Weiter“/Übernahme erneut
+  let stepSeen = null, flashTimer = null;
+  function hideStepFlash() { clearTimeout(flashTimer); flashTimer = null; $("step-flash").classList.add("hidden"); }
+  function announceStep() {
+    const b = S.mine, cur = current();
+    if (!b || b.status !== "running") { stepSeen = null; return; }
+    if (!cur) return;
+    const key = b.id + "|" + (cur.step_no === null || cur.step_no === undefined ? "-" : cur.step_no);
+    if (key === stepSeen) return;
+    stepSeen = key;
+    if (!cur.step_name) { hideStepFlash(); return; }
+    $("sf-name").textContent = cur.step_name;
+    $("step-flash").classList.remove("hidden");
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(hideStepFlash, 3000);
+  }
+  $("step-flash").addEventListener("click", hideStepFlash);
+
   function render() {
     water.warning(S.mine);
+    announceStep();
     renderHead();
     renderBars();
     const built = buildView();
@@ -641,7 +672,7 @@
     cFine.set(actual, target, tol, zone);
     const diff = actual === null || actual === undefined ? null : actual - target;
     cFineLbl.textContent = diff === null ? "fein ± " + g(4 * tol) : "fein · " + (diff > 0 ? "+" : "") + g(diff);
-    cStep.textContent = "Zutat " + (b.progress.done + 1) + " von " + b.progress.total + " · " + (b.recipe ? b.recipe.name : "");
+    cStep.textContent = (cur.step_name ? cur.step_name + " · " : "") + "Zutat " + (b.progress.done + 1) + " von " + b.progress.total + " · " + (b.recipe ? b.recipe.name : "");
     const p = w ? w.auto_ack_progress || 0 : 0;
     cAuto.textContent = p ? "Auto-Quittung " + p + " %" : "";
     $("c-ack").disabled = zone !== "ok";
@@ -705,6 +736,9 @@
     else if (b && b.status === "done") { title = "Fertig"; sub = "Behälter abnehmen"; }
     else if (b) { title = "Handwaage"; sub = "Teig reserviert"; }
     if ($("n-title").textContent !== title) { $("n-title").textContent = title; fit($("n-title"), 15, 6); }
+    const stepName = b && b.status === "running" && cur && cur.step_name ? cur.step_name : "";
+    $("n-step").textContent = stepName;
+    $("n-step").classList.toggle("hidden", !stepName);
     $("n-sub").textContent = sub;
     if (b) {
       $("h-recipe").textContent = (b.recipe ? b.recipe.name : "?");
@@ -997,7 +1031,18 @@
     [["#"], ["Zutat"], ["Soll", "r"], ["Ist", "r"], ["Status"]].forEach((h) => hr.appendChild(el("th", h[0], h[1] || "")));
     t.appendChild(el("thead")).appendChild(hr);
     const body = el("tbody");
+    let lastStep = null;
     b.items.forEach((it) => {
+      // Schrittname als Zwischenzeile über seinen Zutaten (M10-25)
+      const stepKey = it.step_name ? it.step_no + "|" + it.step_name : null;
+      if (stepKey && stepKey !== lastStep) {
+        const sr = el("tr", null, "ov-step");
+        const td = el("td", it.step_name);
+        td.colSpan = 5;
+        sr.appendChild(td);
+        body.appendChild(sr);
+      }
+      lastStep = stepKey;
       const now = !it.done && it.position === b.current_position;
       const tr = el("tr", null, it.done ? "done" : (now ? "current pick" : "pick"));
       tr.appendChild(el("td", it.position));

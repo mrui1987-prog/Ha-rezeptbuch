@@ -132,7 +132,7 @@ def test_production_list_ui_0_10_59():
     assert "innerHTML" not in js and "alert(" not in js and "confirm(" not in js
     assert "orders/open-before" in js and "orders/order" in js and "/overrides" in js
     pre = (STATIC / "ui" / "preselect.js").read_text(encoding="utf-8")
-    assert "frequent-recipes" in pre and '"Häufig"' in pre and "setLast" in pre
+    assert "frequent-recipes" in pre and "setLast" in pre
 def test_design_foundation_0_10_57():
     # Oberfläche Stufe 1: Bausteine mit Vorsilbe rb-, Startseite nach Bereichen (docs/oberflaeche-konzept.md)
     css = (STATIC / "ui" / "common.css").read_text(encoding="utf-8")
@@ -195,7 +195,8 @@ def test_preselect_filter_and_name_search_0_10_67():
     assert "filterOpen" in js and '"Filter: "' in js and "Rezept suchen" in js
     assert "Nummer eingeben" not in js and "byName" not in js
     assert 'el("span", r.number' not in js and "rec.number + " not in js
-    assert 'localeCompare' in js
+    # Sortierung nach Name abgelöst durch M10-24 (0.10.83): Favoriten → Starts → Nummer
+    assert 'localeCompare' not in js
 
 
 def test_station_overview_without_numbers_0_10_68():
@@ -220,3 +221,19 @@ def test_planner_article_search_without_datalist_0_10_72():
     html = (STATIC / "planner.html").read_text(encoding="utf-8")
     assert "dl-articles" not in html and "<!-- eigene Trefferliste" in html
     assert 'id="ce-sugg"' in html and "slice(0, 6)" in html
+
+
+def test_preselect_sorting_and_step_hint_0_10_83():
+    """M10-24: kein Reiter „Häufig“, Start auf „Alle“, eine Reihenfolge. M10-25: Rezeptschritt über der Zutat, 3-s-Hinweis."""
+    pre = (STATIC / "ui" / "preselect.js").read_text(encoding="utf-8")
+    assert '"Häufig"' not in pre and '"freq"' not in pre
+    assert 'group: "all"' in pre and "frequent-recipes?limit=0" in pre
+    assert "Number(a.number)" in pre
+    html = (STATIC / "station.html").read_text(encoding="utf-8")
+    assert 'id="n-step"' in html and 'id="step-flash"' in html
+    assert "setTimeout(hideStepFlash, 3000)" in html and "announceStep()" in html
+    assert 'el("tr", null, "ov-step")' in html and "cur.step_name" in html
+    views = (STATIC / "ui" / "stationviews.js").read_text(encoding="utf-8")
+    assert views.count("cur.step_name") >= 2
+    for js in (pre, html, views):
+        assert "alert(" not in js and "confirm(" not in js

@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.10.83 – Vorwahl ohne „Häufig“, Rezeptschritt beim Abwiegen
+- Auftrag Michael 18.12.2026, 09:26 (M10-24 vom 14.12., 10:30; M10-25 vom 18.12., 09:22/09:24). Keine Migration.
+- **Vorwahl (M10-24):** Reiter „Häufig“ entfällt, die Vorwahl startet auf „Alle“. Überall dieselbe Reihenfolge: Favoriten der Station → Rezepte nach Starts an dieser Station in den letzten 180 Tagen → Rezepte ohne Start nach Nummer. Nichts wird ausgeblendet; die Suche filtert innerhalb dieser Reihenfolge. Anlass: Rezept 45 „Kornbrot neu“ fehlte, weil „Häufig“ wie ein Filter wirkte.
+- `GET /api/v1/stations/{n}/frequent-recipes` liefert je Rezept `starts`; `limit=0` = alle (Vorgabe weiter 12).
+- **Rezeptschritt (M10-25):** Beginnt beim Abwiegen ein neuer Rezeptschritt (z. B. „Vorteig“), erscheint 3 Sekunden ein Hinweis mit dem Schrittnamen; Antippen schließt ihn früher, Wiegen und Auto-Quittung laufen weiter. Danach steht der Schritt klein über der Zutat (auch in Kompakt- und Fokusansicht). Erneut nach Pause/„Weiter“ und Übernahme. Zutaten ohne Schritt ohne Zeile. Übersicht mit Schrittnamen als Zwischenzeile.
+- Zutaten einer Charge tragen `step_no` und `step_name` aus der fixierten Rezeptzeile.
+
 ## 0.10.82 – Fix: Handelsware, die in kg abgerechnet wird
 - Befund Michael 10.12.2026 (Schoko-Weihnachtsmann ca. 11 g, Rechnung 15 kg): Preis je Stück 1,05 € und Bestand 15 Stück statt ca. 0,13 € und 1 364 Stück.
 - Ursache 1: Bei Einheit KG fragte die Seite „Wie viele Stück hat 1 Kilogramm?“; eingetragen wurde das Stückgewicht (11). Jetzt fragt sie „Wie schwer ist 1 Stück?“ in Gramm und rechnet Stück je kg selbst (1000 ÷ 11 = 90,909). Stück je Einheit darf Nachkommastellen haben.

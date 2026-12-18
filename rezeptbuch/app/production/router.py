@@ -84,9 +84,10 @@ def order_overrides(order_id: int, request: Request, payload: dict = Body(...),
 
 
 @router.get("/stations/{station}/frequent-recipes")
-def recipes_frequent(station: int, days: int = 180, db: sqlite3.Connection = Depends(get_db)):
-    """„Häufig“: Favoriten der Waage, dann die oft gestarteten Rezepte (K10-18)."""
-    return prodlist.frequent(db, station, days)
+def recipes_frequent(station: int, days: int = 180, limit: int = prodlist.FAVORITE_LIMIT,
+                     db: sqlite3.Connection = Depends(get_db)):
+    """Favoriten der Waage, dann die oft gestarteten Rezepte (K10-18); ``limit=0`` = alle (Vorwahl-Reihenfolge, M10-24)."""
+    return prodlist.frequent(db, station, days, max(0, limit))
 
 
 @router.get("/admin/stations/{station}/favorites", dependencies=[Depends(require_admin)])

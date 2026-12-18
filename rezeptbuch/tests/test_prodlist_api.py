@@ -108,3 +108,48 @@ def test_frequent_and_favorites(client, auth, recipe):
                       json={"recipe_ids": [recipe, recipe]}).status_code == 400
     assert client.put("/api/v1/admin/stations/1/favorites", headers=auth,
                       json={"recipe_ids": [9999]}).status_code == 400
+
+
+def test_frequent_all_with_starts_0_10_83(client, auth, recipe):
+    """M10-24: ``limit=0`` liefert alle gestarteten Rezepte mit Anzahl Starts, Favoriten vorn (auch mit 0 Starts)."""
+    other = client.post("/api/v1/admin/recipes", headers=auth, json={"name": "Roggenbrot", "items": []}).json()["id"]
+    for _ in range(2):
+        oid = make(client, recipe, "2026-11-20")
+        put(client, 700)
+        r = client.post(f"/api/v1/orders/{oid}/start", json={"station": 1})
+        assert r.status_code == 201, r.text
+        bid = r.json()["id"]
+        assert client.post(f"/api/v1/batches/{bid}/cancel", json={"station": 1, "confirm": True}).status_code == 200
+    r = client.get("/api/v1/stations/1/frequent-recipes", params={"limit": 0}).json()["recipes"]
+    assert [(x["id"], x["starts"], x["favorite"]) for x in r] == [(recipe, 2, False)]
+    client.put("/api/v1/admin/stations/1/favorites", headers=auth, json={"recipe_ids": [other]})
+    r = client.get("/api/v1/stations/1/frequent-recipes", params={"limit": 0}).json()["recipes"]
+    assert [(x["id"], x["starts"], x["favorite"]) for x in r] == [(other, 0, True), (recipe, 2, False)]
+    r = client.get("/api/v1/stations/1/frequent-recipes", params={"limit": 1}).json()["recipes"]
+    assert [x["id"] for x in r] == [other]
+
+
+def test_batch_items_carry_step_0_10_83(client, auth):
+    """M10-25: jede Zutat der Charge trägt den Rezeptschritt ihrer fixierten Rezeptzeile (leer ohne Schritt)."""
+    ids = []
+    for name in ("Mehl S", "Wasser S", "Salz S"):
+        r = client.post("/api/v1/admin/raw-materials", headers=auth, json={"name": name, "type": "standard",
+                                                                             "tolerance": "5"})
+        assert r.status_code == 201, r.text
+        ids.append(r.json()["id"])
+    r = client.post("/api/v1/admin/recipes", headers=auth, json={
+        "name": "Schrittbrot", "steps": [{"name": "Vorteig"}, {"name": "Hauptteig"}],
+        "items": [{"type": "raw_material", "raw_material_id": ids[0], "amount_g": 500, "step_no": 1},
+                  {"type": "raw_material", "raw_material_id": ids[1], "amount_g": 300, "step_no": 2},
+                  {"type": "raw_material", "raw_material_id": ids[2], "amount_g": 10}]})
+    assert r.status_code == 201, r.text
+    rid = r.json()["id"]
+    conn = connect(client.db_path)
+    conn.execute("UPDATE recipe SET locked = 0 WHERE id = ?", (rid,))
+    conn.close()
+    oid = make(client, rid, "2026-11-20", value=810)
+    put(client, 700)
+    r = client.post(f"/api/v1/orders/{oid}/start", json={"station": 1})
+    assert r.status_code == 201, r.text
+    items = {i["position"]: (i["step_no"], i["step_name"]) for i in r.json()["items"]}
+    assert items == {1: (1, "Vorteig"), 2: (2, "Hauptteig"), 3: (None, None)}

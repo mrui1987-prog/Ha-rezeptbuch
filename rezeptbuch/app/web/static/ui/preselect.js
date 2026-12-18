@@ -29,7 +29,7 @@
   function create(ctx) {
     let main = null;
     let screen = "pick";                                   // pick | amount | overview
-    const P = { recipes: null, groups: null, freq: null, group: "freq", search: "", filterOpen: false, page: 0, plannerOn: false };
+    const P = { recipes: null, groups: null, freq: null, group: "all", search: "", filterOpen: false, page: 0, plannerOn: false };
     let rec = null, opt = null, f = freshInput(), saved = null;
     let calc = null, calcError = "", calcSeq = 0, calcTimer = null, asking = false;
     let stockMap = {};
@@ -159,22 +159,27 @@
         P.recipes = await RB.api("recipes");
         P.groups = await RB.api("recipe-groups");
       } catch (e) { P.recipes = null; }
-      try { P.freq = (await RB.api("stations/" + ctx.st + "/frequent-recipes")).recipes || []; } catch (e) { P.freq = []; }
-      if (P.group === "freq" && !P.freq.length) P.group = "all";
+      // Reihenfolge vom Server: Favoriten, dann Starts der letzten 180 Tage (alle, limit=0; M10-24)
+      try { P.freq = (await RB.api("stations/" + ctx.st + "/frequent-recipes?limit=0")).recipes || []; } catch (e) { P.freq = []; }
       try { P.plannerOn = Boolean((await RB.api("settings/planner")).in_preselection); } catch (e) { P.plannerOn = false; }
     }
     function filtered() {
       const q = P.search.trim().toLowerCase();
-      const rank = (r) => (P.freq || []).findIndex((x) => x.id === r.id);
+      // Eine Sortierregel überall, kein Filter (M10-24, 0.10.83): Favoriten → häufig gestartet → ohne Start nach Nummer
+      const rankOf = {};
+      (P.freq || []).forEach((x, i) => { rankOf[x.id] = i; });
+      const rank = (r) => (r.id in rankOf ? rankOf[r.id] : Infinity);
       const out = (P.recipes || []).filter((r) => {
-        if (P.group === "freq") { if (!(P.freq || []).some((x) => x.id === r.id)) return false; }
-        else if (P.group !== "all" && r.group_id !== P.group) return false;
+        if (P.group !== "all" && r.group_id !== P.group) return false;
         if (!q) return true;
         // Suche nach Name; reine Ziffern finden still auch die Nummer (Bäcker nehmen den Namen, Michael 01.12.2026, 21:45)
         return String(r.name).toLowerCase().includes(q) || (/^\d+$/.test(q) && String(r.number).startsWith(q));
       });
-      if (P.group === "freq") out.sort((a, b) => rank(a) - rank(b));     // Favoriten zuerst, dann nach Häufigkeit
-      else out.sort((a, b) => String(a.name).localeCompare(String(b.name), "de"));
+      out.sort((a, b) => {
+        const ra = rank(a), rb = rank(b);
+        if (ra !== rb) return ra < rb ? -1 : 1;
+        return (Number(a.number) || 0) - (Number(b.number) || 0);
+      });
       return out;
     }
     function drawPick() {
@@ -186,9 +191,7 @@
       main.appendChild(head);
       if (!P.recipes) { main.appendChild(el("div", "Rezepte werden geladen …", "big-msg")); return; }
       // Filter zum Ausklappen statt aller Gruppen nebeneinander (Michael 01.12.2026, 21:45)
-      const groups = [];
-      if ((P.freq || []).length) groups.push(["Häufig", "freq"]);
-      groups.push(["Alle", "all"]);
+      const groups = [["Alle", "all"]];     // Reiter „Häufig“ entfällt (M10-24)
       (P.groups || []).filter((x) => x.recipe_count > 0).forEach((x) => groups.push([x.name, x.id]));
       const cur = groups.find((g) => g[1] === P.group) || groups[0];
       const search = el("div", null, "pre-search");

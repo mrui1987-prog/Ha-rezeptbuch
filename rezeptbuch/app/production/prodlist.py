@@ -149,8 +149,13 @@ def set_favorites(conn: sqlite3.Connection, station: int, payload) -> list[int]:
     return ids
 
 
-def frequent(conn: sqlite3.Connection, station: int, days: int = 180, limit: int = FAVORITE_LIMIT) -> dict:
-    """Favoriten zuerst, danach die am häufigsten an dieser Waage gestarteten Hauptrezepte der letzten ``days`` Tage."""
+def frequent(conn: sqlite3.Connection, station: int, days: int = 180, limit: int | None = FAVORITE_LIMIT) -> dict:
+    """Favoriten zuerst, danach die am häufigsten an dieser Waage gestarteten Hauptrezepte der letzten ``days`` Tage.
+
+    Jede Zeile trägt ``starts`` (Anzahl Starts an dieser Waage im Zeitraum). ``limit`` ``None`` oder 0 = alle:
+    so liefert der Server der Vorwahl die ganze Reihenfolge (M10-24, 0.10.83); Rezepte ohne Start fehlen hier
+    und stehen in der Vorwahl dahinter, nach Nummer.
+    """
     station_row(conn, station)
     days = max(1, min(int(days), 730))
     favorites = get_favorites(conn, station)
@@ -159,6 +164,7 @@ def frequent(conn: sqlite3.Connection, station: int, days: int = 180, limit: int
         "WHERE b.owner_station_id = ? AND o.parent_order_id IS NULL AND b.started_at IS NOT NULL "
         "AND b.started_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?) GROUP BY o.recipe_id "
         "ORDER BY n DESC, o.recipe_id", (station, f"-{days} days")).fetchall()
+    starts = {r["rid"]: r["n"] for r in rows}
     order = [(rid, True) for rid in favorites] + [(r["rid"], False) for r in rows if r["rid"] not in favorites]
     out = []
     for rid, fav in order:
@@ -167,7 +173,8 @@ def frequent(conn: sqlite3.Connection, station: int, days: int = 180, limit: int
             "WHERE r.id = ? AND r.archived = 0", (rid,)).fetchone()
         if r is None:
             continue
-        out.append({"id": r["id"], "number": r["number"], "name": r["name"], "favorite": fav})
-        if len(out) >= limit:
+        out.append({"id": r["id"], "number": r["number"], "name": r["name"], "favorite": fav,
+                    "starts": starts.get(rid, 0)})
+        if limit and len(out) >= limit:
             break
     return {"station": station, "recipes": out}

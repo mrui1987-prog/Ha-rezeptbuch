@@ -45,7 +45,8 @@
     F.info = el("div", "", "xv-info");
     const nameRow = el("div", null, "xv-namerow");
     const nameCol = el("div", null, "xv-namecol");
-    nameCol.appendChild(el("div", "Jetzt wiegen", "xv-lbl"));
+    F.lbl = el("div", "Jetzt wiegen", "xv-lbl");
+    nameCol.appendChild(F.lbl);
     F.name = el("div", "", "xv-name");
     nameCol.appendChild(F.name);
     const sollCol = el("div", null, "xv-sollcol");
@@ -150,6 +151,7 @@
 
       if (mode !== "plus") {
         F.info.textContent = ["Waage " + ctx.st, recipe, dough, stepTxt].filter(Boolean).join("  ·  ");
+        F.lbl.textContent = cur.step_name ? cur.step_name + " · jetzt wiegen" : "Jetzt wiegen";     // Rezeptschritt (M10-25)
         F.name.textContent = cur.name;
         F.soll.textContent = g(target);
         F.ist.textContent = has ? g(actual) : "–";
@@ -185,7 +187,7 @@
         const note = b.note && b.note.text ? b.note.text : "";
         P.note.textContent = note ? "⚠ Hinweis: " + note : "";
         P.note.classList.toggle("hidden", !note);
-        P.name.textContent = cur.name;
+        P.name.textContent = (cur.step_name ? cur.step_name + ": " : "") + cur.name;     // Rezeptschritt (M10-25)
         P.soll.textContent = "Soll " + g(target) + " ± " + g(tol);
         P.ist.textContent = has ? g(actual) : "–";
         P.ist.className = "xv-plaque xv-pist num " + zoneClass(zone);

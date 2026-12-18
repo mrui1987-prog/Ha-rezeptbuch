@@ -60,7 +60,7 @@ def _batch_row(conn: sqlite3.Connection, batch_id: int) -> sqlite3.Row:
 def _item_rows(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT bi.*, rm.display_name, so.status AS sub_status, so.parent_dough_index AS sub_dough_index, "
-        "       sv.name AS sub_name, stv.name AS stock_name, "
+        "       sv.name AS sub_name, stv.name AS stock_name, ri.step_no AS step_no, rs.name AS step_name, "
         "       EXISTS (SELECT 1 FROM weighing_event e WHERE e.batch_item_id = bi.id "
         "               AND e.event_type = 'units_ack') AS units_acked, "
         "       (SELECT COALESCE(SUM(e.weight_g), 0) FROM weighing_event e WHERE e.batch_item_id = bi.id "
@@ -77,6 +77,9 @@ def _item_rows(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
         "LEFT JOIN recipe_version sv ON sv.id = COALESCE(so.recipe_version_id, sr.current_version_id) "
         "LEFT JOIN recipe str ON str.id = bi.stock_recipe_id "
         "LEFT JOIN recipe_version stv ON stv.id = str.current_version_id "
+        # Rezeptschritt der fixierten Rezeptzeile (M10-25, 0.10.83)
+        "LEFT JOIN recipe_item ri ON ri.id = bi.recipe_item_id "
+        "LEFT JOIN recipe_version_step rs ON rs.recipe_version_id = ri.recipe_version_id AND rs.step_no = ri.step_no "
         "WHERE bi.batch_id = ? ORDER BY COALESCE(bi.sort_key, bi.position), bi.position", (batch_id,)).fetchall()
 
 
@@ -142,6 +145,9 @@ def _item_dict(item) -> dict:
         "done": not open_,
         "from_stock": item["stock_recipe_id"] is not None,
         "stock_recipe_id": item["stock_recipe_id"],
+        # Rezeptschritt (z. B. „Vorteig“), leer ohne Schritt – Anzeige über der Zutat (M10-25)
+        "step_no": item["step_no"] if item["step_name"] else None,
+        "step_name": item["step_name"],
     }
 
 
