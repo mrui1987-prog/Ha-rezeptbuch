@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.10.85 – Chargen: Tage durchblättern
+- Wunsch Michael 19.12.2026, 11:07 („wie im Planer die Tage durchblättern“; Anlass: Freitag → Samstag war die Liste vom Vortag weg). Keine Migration, nur Station.
+- Station → Chargen: Tagesleiste ◀ Datum ▶ „Heute“ wie im Planer. Beim Öffnen immer heute; ▶ und „Heute“ gesperrt, solange heute gewählt ist (keine Zukunft). Für frühere Tage lädt die Station die Aufträge dieses Tages (`orders?date=…&weighed=1`) und zeigt die Chargen dieser Waage nach der Chargennummer; „Zutaten“ und „Artikel“ wie bisher.
+- Abschnitt „Teigtemperatur nach dem Kneten“ bleibt unverändert (heute und gestern, M10-26).
+
 ## 0.10.84 – Teigtemperatur in der Chargenübersicht (M10-26)
 - Auftrag Michael 18.12.2026, 21:46 / 21:57 (ändert die Entscheidung vom 01.12.). Keine Migration.
 - Die Abfrage „Teigendtemperatur?“ nach der letzten Zutat **entfällt**.

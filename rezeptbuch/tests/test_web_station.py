@@ -247,3 +247,12 @@ def test_dough_temp_in_batch_overview_0_10_84():
     assert "water.tempList(" in st and "tempBlock(main)" in st
     assert "Temperatur fehlt" in w and "dough-temperatures?station=" in w and "Teigtemperatur nach dem Kneten" in w
     assert '"Überspringen"' not in w
+
+
+def test_batches_day_navigation_0_10_85():
+    """Chargen: Tage durchblättern wie im Planer (Michael 19.12.2026, 11:07); Vorgabe heute, keine Zukunft."""
+    st = (STATIC / "station.html").read_text(encoding="utf-8")
+    assert "function dayBar(" in st and "function batchTable(" in st
+    assert 'RB.api("orders?date=" + day + "&weighed=1")' in st
+    assert "next.disabled = day >= today()" in st and "S.bday = null; render();" in st
+    assert '"Chargen an Waage " + ST' in st and "(S.bday || \"\")" in st

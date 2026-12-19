@@ -248,6 +248,10 @@
   table.list th, table.list td { padding: .9vh .7vw; border-bottom: 1px solid #e0e3e6; text-align: left; }
   table.list th { background: #f1f3f5; font-size: 2.1vh; color: var(--muted); }
   table.list td.b-acts { white-space: nowrap; }
+  .daybar { display: flex; align-items: center; gap: .8vw; margin: .6vh 0 1.2vh; flex-wrap: wrap; }
+  .daybar button { font-size: 2.6vh; min-height: 5.5vh; min-width: 6vw; }
+  .daybar input[type=date] { font-size: 2.4vh; min-height: 5vh; }
+  .daybar .dayname { font-size: 2.8vh; font-weight: 700; margin: 0 .6vw; }
   table.list td.b-acts button { font-size: 2.3vh; min-height: 5.5vh; margin-left: .4vw; }
   table.list.sub { font-size: 2.2vh; margin: .4vh 0 1vh; }
   table.list td.r, table.list th.r { text-align: right; font-variant-numeric: tabular-nums; }
@@ -368,6 +372,7 @@
     batches: [],            // offene Chargen aller Stationen
     mine: null,             // Charge dieser Station (Detail)
     orders: [],             // Aufträge von heute
+    bday: null,             // Chargen: gewählter Tag (null = heute)
     station: null,          // Waage dieser Station (Live „scale“)
     weigh: null,            // Live „weigh“ dieser Station
     configured: true,
@@ -818,7 +823,7 @@
   function buildView() {
     if (S.view === "orders") return { key: "orders|" + JSON.stringify(S.orders.map((o) => [o.id, o.status, o.list_position, o.doughs.map((d) => d.batch && d.batch.status)])), build: (m) => lst.build(m) };
     if (S.view === "preselect") return { key: "preselect", build: (m) => pre.build(m) };
-    if (S.view === "batches") return { key: "batches|" + JSON.stringify(S.orders.map((o) => [o.id, o.status, o.doughs.map((d) => d.batch && d.batch.status)])), build: viewBatches };
+    if (S.view === "batches") return { key: "batches|" + (S.bday || "") + "|" + JSON.stringify(S.orders.map((o) => [o.id, o.status, o.doughs.map((d) => d.batch && d.batch.status)])), build: viewBatches };
     const b = S.mine;
     if (b) {
       if (b.status === "done") return { key: "done|" + b.id, build: viewDone };
@@ -1186,16 +1191,57 @@
     water.tempList(box);
   }
 
+  // Chargen: Tage durchblättern wie im Planer (Michael 19.12.2026, 11:07); Vorgabe heute
+  const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const dayName = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("de-DE",
+    { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+
+  function dayBar(main, day) {
+    const bar = el("div", null, "daybar");
+    const go = (d) => { S.bday = d >= today() ? null : d; render(); };
+    const prev = el("button", "◀", "keep"); prev.type = "button";
+    prev.addEventListener("click", () => go(addDays(day, -1)));
+    const pick = el("input"); pick.type = "date"; pick.value = day; pick.max = today();
+    pick.addEventListener("change", () => { if (pick.value) go(pick.value); });
+    const next = el("button", "▶", "keep"); next.type = "button"; next.disabled = day >= today();
+    next.addEventListener("click", () => go(addDays(day, 1)));
+    const now = el("button", "Heute", "keep"); now.type = "button"; now.disabled = day >= today();
+    now.addEventListener("click", () => go(today()));
+    [prev, pick, el("span", dayName(day) + (day === today() ? " · heute" : ""), "dayname"), next, now].forEach((x) => bar.appendChild(x));
+    main.appendChild(bar);
+  }
+
   function viewBatches(main) {
-    main.appendChild(el("h2", "Chargen von heute an Waage " + ST, "view"));
+    const day = S.bday || today();
+    main.appendChild(el("h2", "Chargen an Waage " + ST, "view"));
+    dayBar(main, day);
+    const box = el("div");
+    main.appendChild(box);
+    if (day === today()) batchTable(box, S.orders, day);
+    else {
+      box.appendChild(el("div", "lädt …", "item-sub"));
+      RB.api("orders?date=" + day + "&weighed=1").then((r) => {
+        if ((S.bday || today()) !== day) return;
+        box.textContent = ""; batchTable(box, r.orders || [], day);
+      }).catch((err) => { box.textContent = err.message; });
+    }
+    tempBlock(main);
+    return null;
+  }
+
+  function batchTable(main, orders, day) {
     const rows = [];
-    S.orders.forEach((o) => o.doughs.forEach((d) => {
+    orders.forEach((o) => o.doughs.forEach((d) => {
       // nach dem tatsächlichen Wiegetag aus der Chargennummer (B-0.10.40-3, Michael 29.11.2026, 08:31)
-      if (d.batch && d.batch.owner_station === ST && String(d.batch.batch_no).startsWith(today().replace(/-/g, "") + "-")) {
+      if (d.batch && d.batch.owner_station === ST && String(d.batch.batch_no).startsWith(day.replace(/-/g, "") + "-")) {
         rows.push({ o: o, d: d });
       }
     }));
-    if (!rows.length) { main.appendChild(el("div", "Heute noch keine Chargen an dieser Waage.", "item-sub")); tempBlock(main); return null; }
+    if (!rows.length) {
+      main.appendChild(el("div", (day === today() ? "Heute noch keine" : "An diesem Tag keine") + " Chargen an dieser Waage.", "item-sub"));
+      return;
+    }
     const t = el("table", null, "list");
     const hr = el("tr");
     [["Charge"], ["Rezept"], ["Teig"], ["Menge", "r"], ["Stand"], [""]].forEach((h) => hr.appendChild(el("th", h[0], h[1] || "")));
@@ -1239,14 +1285,12 @@
     });
     t.appendChild(body);
     main.appendChild(t);
-    tempBlock(main);
     // Aufträge ohne Planer: Knopf „Artikel“ grau
     Object.keys(artButtons).forEach((id) => {
       RB.api("orders/" + id + "/articles").then((a) => {
         if (!a.from_planner) artButtons[id].forEach((b) => { b.disabled = true; b.title = "Auftrag nicht aus dem Planer"; });
       }).catch(() => { /* bleibt aktiv, Fehler beim Aufklappen */ });
     });
-    return null;
   }
 
   async function itemsTable(batchId) {
@@ -1323,7 +1367,7 @@
   $("s-more").addEventListener("click", () => setBar(!barOpen));
   $("b-compact").addEventListener("click", () => { views.next(); compact = views.isCompact(); S.view = "weigh"; setBar(false); render(); });
   $("bottom").addEventListener("click", () => { if (barOpen) setBar(false); });
-  $("b-batches").addEventListener("click", () => { S.view = S.view === "batches" ? "weigh" : "batches"; render(); });
+  $("b-batches").addEventListener("click", () => { S.view = S.view === "batches" ? "weigh" : "batches"; S.bday = null; render(); });
   // Planer ohne PIN (K10-P5), ausblendbar über den Admin-Schalter „Planer in der Vorwahl anzeigen“
   $("b-planner").addEventListener("click", () => { location.href = RB.BASE + "planer"; });
   // C2-a: die Planer-Taste sitzt jetzt in der Vorwahl (unten bleibt die Taste ausgeblendet)
